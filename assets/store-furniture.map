@@ -1,0 +1,56 @@
+dictionary 1
+c grocery-store-furniture.png 124 360 100 280
+g grocery-store-furniture.png 1184 228 192 92
+t grocery-store-furniture.png 1952 228 64 284
+b grocery-store-furniture.png 1184 356 192 156
+s grocery-store-furniture.png 1184 576 768 192
+m grocery-store-furniture.png 996 612 64 152
+f grocery-store-furniture.png 32 644 100 700
+n grocery-store-furniture.png 224 740 128 156
+d grocery-store-furniture.png 608 740 256 88
+h grocery-store-furniture.png 608 832 256 192
+r grocery-store-furniture.png 1184 1348 768 184
+e grocery-store-furniture.png 1184 1572 128 88
+l grocery-store-furniture.png 352 1856 768 100
+k grocery-store-furniture.png 1184 1920 768 36
+pieces 40
+g 1184 228
+g 1440 228
+g 1696 228
+t 1952 228
+b 1184 356
+b 1440 356
+b 1696 356
+c 124 360
+c 316 360
+c 508 360
+c 704 360
+s 1184 576
+m 996 612
+f 32 644
+n 224 740
+n 416 740
+d 608 740
+h 608 832
+s 1184 832
+m 992 868
+n 224 932
+n 416 932
+h 608 1088
+s 1184 1088
+n 224 1124
+n 416 1124
+m 992 1124
+s 96 1344
+r 1184 1348
+m 992 1380
+e 1184 1572
+d 1376 1572
+d 1696 1572
+s 96 1600
+m 992 1636
+e 1184 1764
+d 1376 1764
+d 1696 1764
+l 352 1856
+k 1184 1920

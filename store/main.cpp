@@ -1,0 +1,252 @@
+// Shows the store background (floor, wall, side borders, bottom strip) and the furniture. The
+// store is 2048x2016 but the window is 1024x768, so only the top-left part is visible until a
+// camera is added. The camera comes later.
+#include <cstddef>
+#include <cstdint>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <unordered_map>
+
+// These structs must be declared before the system headers below, which name them directly
+#include "CameraSystem.h"
+#include "CollisionComponent.h"
+#include "CollisionLateSystem.h"
+#include "CollisionSystem.h"
+#include "ECSEngine.h"
+#include "EntityManager.h"
+#include "GravityComponent.h"
+#include "GravitySystem.h"
+#include "InputComponent.h"
+#include "InputSystem.h"
+#include "KeyboardSystem.h"
+#include "LocationComponent.h"
+#include "MathUtil.h"
+#include "MovementComponent.h"
+#include "MovementSystem.h"
+#include "PauseSystem.h"
+#include "RespawnComponent.h"
+#include "ScoreComponent.h"
+#include "ScoreSystem.h"
+#include "SpawnComponent.h"
+#include "SpawnSystem.h"
+#include "SpriteComponent.h"
+#include "SpriteManager.h"
+#include "SpriteSystem.h"
+
+// Where the PNGs and map files are, relative to the folder the program runs from (build/store).
+std::string gResourcePath = "../assets/";
+
+#define COMPONENTS                                                                             \
+    ECSEngine::LocationComponent, ECSEngine::MovementComponent, ECSEngine::CollisionComponent, \
+        ECSEngine::SpriteComponent, ECSEngine::SpawnComponent, ECSEngine::CameraComponent,     \
+        ECSEngine::CameraFollower, ECSEngine::InputComponent, ECSEngine::GravityComponent,     \
+        ECSEngine::CameraShake, ECSEngine::ScoreComponent, ECSEngine::RespawnComponent
+using Engine = ECSEngine::ECSEngine<COMPONENTS>;
+
+// Reads the dictionary at the start of a level file: "dictionary 1", then one line per letter:
+// letter, PNG name, x, y, width, height. The rectangle is the piece of the PNG that the letter
+// shows. Each piece is registered with the SpriteManager, which copies it into the shared sprite
+// sheet. Reading stops after the word endWord, which starts the next part of the file. Returns the
+// sprite for each letter.
+std::unordered_map<std::string, ECSEngine::SpriteID> LoadDictionary(Engine& engine,
+                                                                    std::ifstream& in,
+                                                                    const std::string& path,
+                                                                    const std::string& endWord) {
+    std::string word;
+    int dictionaryType;
+    in >> word >> dictionaryType;  // "dictionary 1"; the number is not used yet
+
+    std::unordered_map<std::string, ECSEngine::SpriteID> sprites;
+    std::string texturePath;
+    float sx, sy, sw, sh;
+    while (in >> word) {
+        if (word == endWord) {
+            break;
+        }
+        in >> texturePath >> sx >> sy >> sw >> sh;
+        sprites[word] = engine.GetSpriteManager().RegisterTexture(
+            path + texturePath, ECSEngine::Rect{{sx, sy}, sw, sh});
+    }
+    return sprites;
+}
+
+// Reads the map file path + file and adds one entity to the scene for every letter in its grid.
+// A map file has three parts:
+//   1. A dictionary that ends with the word "map" (see LoadDictionary).
+//   2. "map origin X Y tile W H size COLS ROWS": where the grid's top-left corner is in the
+//      world, how big each cell is, and how many cells across and down.
+//   3. ROWS lines of COLS letters. '.' means an empty cell.
+// layer is the draw order of every tile from this file: lower layers are drawn first (underneath).
+void LoadMap(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const std::string& path,
+             const std::string& file, std::uint8_t layer) {
+    std::ifstream in(path + file);
+    if (!in) {
+        std::cerr << "cannot open " << path + file << "\n";
+        return;
+    }
+
+    // Part 1: the dictionary.
+    auto sprites = LoadDictionary(engine, in, path, "map");
+
+    // Part 2: the grid size. The words "origin", "tile" and "size" are read into word and ignored.
+    std::string word;
+    float ox, oy, tw, th;
+    int gw, gh;
+    in >> word >> ox >> oy >> word >> tw >> th >> word >> gw >> gh;
+
+    // Part 3: the grid itself, one row of letters at a time.
+    auto& em = scene.GetEntityManager();
+    for (int row = 0; row < gh; row++) {
+        in >> word;
+        if (word.size() < static_cast<std::size_t>(gw)) {
+            std::cerr << file << ": row " << row << " has fewer than " << gw << " letters\n";
+            return;
+        }
+
+        for (int col = 0; col < gw; col++) {
+            char letter = word[static_cast<std::size_t>(col)];
+            if (letter == '.') {
+                continue;
+            }
+
+            ECSEngine::EntityID tile = em.CreateEntity("tile");
+            em.AddComponent(tile, ECSEngine::LocationComponent{{ox + col * tw, oy + row * th}});
+            // at() throws if the letter was never in the dictionary, instead of silently drawing
+            // sprite 0.
+            em.AddComponent(
+                tile, ECSEngine::SpriteComponent(sprites.at(std::string(1, letter)),
+                                                 ECSEngine::Rect{{0, 0}, tw, th}, true, layer));
+        }
+    }
+}
+
+// Reads the piece file path + file and adds one entity per line, for things that don't sit on a
+// grid, like furniture. The file has a dictionary that ends with the word "pieces" (see
+// LoadDictionary), then how many pieces there are, then one line per piece: letter, x, y. (x, y)
+// is the piece's top-left corner in the world, and it is drawn at the size it was cut from its PNG.
+void LoadPieces(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const std::string& path,
+                const std::string& file, std::uint8_t layer) {
+    std::ifstream in(path + file);
+    if (!in) {
+        std::cerr << "cannot open " << path + file << "\n";
+        return;
+    }
+
+    auto sprites = LoadDictionary(engine, in, path, "pieces");
+
+    int count;
+    if (!(in >> count)) {
+        std::cerr << file << ": no piece count after the dictionary\n";
+        return;
+    }
+
+    auto& em = scene.GetEntityManager();
+    for (int i = 0; i < count; i++) {
+        std::string letter;
+        float x, y;
+        if (!(in >> letter >> x >> y)) {
+            std::cerr << file << ": expected " << count << " pieces, found " << i << "\n";
+            return;
+        }
+
+        // at() throws if the letter was never in the dictionary, as in LoadMap. The sprite
+        // remembers the size of its piece, so the file doesn't have to repeat it on every line.
+        ECSEngine::SpriteID sprite = sprites.at(letter);
+        auto size = engine.GetSpriteManager().GetSprite(sprite).getTextureRect().size;
+        ECSEngine::Rect bounds{{0, 0}, static_cast<float>(size.x), static_cast<float>(size.y)};
+
+        ECSEngine::EntityID piece = em.CreateEntity("furniture");
+        em.AddComponent(piece, ECSEngine::LocationComponent{{x, y}});
+        em.AddComponent(piece, ECSEngine::SpriteComponent(sprite, bounds, true, layer));
+    }
+}
+
+// Speed of the player walking in the store, in pixels per second. A guess to be tuned.
+const float kWalkSpeed = 300;
+
+// Walks every entity that has an InputComponent and a MovementComponent with the four arrow keys.
+// Unlike the platformer's InputSystem there is no gravity, jumping or dashing: Up and Down move
+// the entity just like Left and Right. It sets the velocity; MovementSystem then moves the entity.
+// KeyboardSystem must run before it, because it fills in the InputComponent's keydown.
+template <typename... Components>
+class TopDownInputSystem : public ECSEngine::System<Components...> {
+public:
+    const std::string& GetName() const override {
+        static const std::string name("TopDownInputSystem");
+        return name;
+    }
+
+    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>* /*engine*/,
+                                 ECSEngine::SceneView<Components...>* scene) override {
+        auto& em = scene->GetEntityManager();
+
+        for (auto& e : em) {
+            auto id = e.GetID();
+            if (!em.IsValid(id) || !em.template HasComponent<ECSEngine::InputComponent>(id) ||
+                !em.template HasComponent<ECSEngine::MovementComponent>(id)) {
+                continue;
+            }
+
+            const auto& keys = em.template GetComponent<ECSEngine::InputComponent>(id).keydown;
+            auto& velocity = em.template GetComponent<ECSEngine::MovementComponent>(id).velocity;
+
+            // Start from standing still, then add the speed of each held key, so Left and Right
+            // held together cancel out. shortcut: a diagonal is about 1.4x faster than straight,
+            // fix it by dividing by the vector length once it matters.
+            velocity = {0, 0};
+            if (keys[ECSEngine::Key::Right]) velocity.x += kWalkSpeed;
+            if (keys[ECSEngine::Key::Left]) velocity.x -= kWalkSpeed;
+            if (keys[ECSEngine::Key::Down]) velocity.y += kWalkSpeed;  // screen y points down
+            if (keys[ECSEngine::Key::Up]) velocity.y -= kWalkSpeed;
+        }
+
+        return ECSEngine::kContinue;
+    }
+};
+
+int main() {
+    Engine engine(1024, 768, "Superstore");
+    auto scene = engine.MakeScene();
+
+    // The store background is cut into four pieces, one map file each. They don't overlap, and
+    // all go on layer 0, the lowest, so everything added later is drawn on top of them.
+    LoadMap(engine, *scene, gResourcePath, "store.map", 0);         // floor: 31x26 tiles of 64x64
+    LoadMap(engine, *scene, gResourcePath, "store-wall.map", 0);    // wall: one 2048x256 piece
+    LoadMap(engine, *scene, gResourcePath, "store-side.map", 0);    // left and right borders
+    LoadMap(engine, *scene, gResourcePath, "store-bottom.map", 0);  // bottom row and border
+
+    // Furniture goes on layer 10: above the background (0) and below the player (20), so for now
+    // the player is always drawn on top of it.
+    LoadPieces(engine, *scene, gResourcePath, "store-furniture.map", 10);
+
+    // The player is a stand-in until the partner's art arrives: the platformer's character picture
+    // (the first 128 x 128 cell of the characters sheet) drawn at 64 x 64. It starts in the
+    // top-left part of the store, which is the part the window shows without a camera. Location is
+    // the top-left corner, in world pixels. Layer 20 puts it above the background (layer 0).
+    // MovementComponent holds its velocity and InputComponent makes it listen to the keyboard.
+    auto& em = scene->GetEntityManager();
+    ECSEngine::EntityID player = em.CreateEntity("player");
+    em.AddComponent(player, ECSEngine::LocationComponent{{480, 320}});
+    em.AddComponent(player, ECSEngine::MovementComponent{{0, 0}});
+    ECSEngine::SpriteID playerPicture = engine.GetSpriteManager().RegisterTexture(
+        gResourcePath + "spritesheet-characters-default.png", ECSEngine::Rect{{0, 0}, 128, 128});
+    em.AddComponent(player, ECSEngine::SpriteComponent(playerPicture,
+                                                       ECSEngine::Rect{{0, 0}, 64, 64}, true, 20));
+    em.AddComponent(player, ECSEngine::InputComponent(player));
+
+    // Order matters: the keys are read, turned into a velocity, the velocity moves the player, and
+    // last SpriteSystem draws everything. No camera yet: the window shows the world from (0, 0)
+    // to (1024, 768).
+    auto& systems = scene->GetSystemManager();
+    systems.AddSystem(std::make_unique<ECSEngine::KeyboardSystem<COMPONENTS>>());
+    systems.AddSystem(std::make_unique<TopDownInputSystem<COMPONENTS>>());
+    systems.AddSystem(std::make_unique<PauseSystem<COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::MovementSystem<COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::SpriteSystem<COMPONENTS>>());
+
+    engine.AddScene(scene);
+    engine.Run();
+    return 0;
+}
