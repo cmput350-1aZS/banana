@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bitset>
+#include <cstdint>
 #include <unordered_map>
 
 #include "MathUtil.h"
@@ -17,6 +18,8 @@ public:
     SpriteID textureID;
     Rect bounds;
     bool worldSpace;  // If false, this sprite is drawn in screen space instead of world space
+    std::uint8_t layer = 128; // WILL CHANGE LATER
+
 private:
 };
 

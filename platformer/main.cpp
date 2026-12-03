@@ -172,7 +172,7 @@ int main(int argc, char* argv[]) {
     ECSEngine::SpriteID charId = texture.RegisterTexture(
         gResourcePath + "spritesheet-characters-default.png", ECSEngine::Rect{{0, 0}, 128, 128});
     em.AddComponent(player,
-                    ECSEngine::SpriteComponent(charId, ECSEngine::Rect{{0, 0}, 64, 64}, true));
+                    ECSEngine::SpriteComponent(charId, ECSEngine::Rect{{0, 0}, 64, 64}, true, 200));
 
     // The collision box is an offset from the location: here the whole 64 x 64 square.
     ECSEngine::CollisionComponent collision;
