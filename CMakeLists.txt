@@ -17,5 +17,4 @@ function(enable_warnings target)
 endfunction()
 
 add_subdirectory(engine)
-add_subdirectory(platformer)
 add_subdirectory(store)

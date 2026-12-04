@@ -1,5 +1,4 @@
-# Copy of platformer/CMakeLists.txt with the target named "store", because ${PROJECT_NAME} is
-# "platformer" and two programs can't share one name.
+# The superstore game, built on the shared ECS engine library.
 add_executable(store main.cpp)
 
 target_include_directories(store PUBLIC ${CMAKE_SOURCE_DIR}/engine)

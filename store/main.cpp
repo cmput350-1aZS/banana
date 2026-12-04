@@ -160,6 +160,10 @@ void LoadPieces(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const s
         ECSEngine::EntityID piece = em.CreateEntity("furniture");
         em.AddComponent(piece, ECSEngine::LocationComponent{{x, y}});
         em.AddComponent(piece, ECSEngine::SpriteComponent(sprite, bounds, true, layer));
+        ECSEngine::CollisionComponent box;
+        box.staticEntity = 1;
+        box.collisionBox = bounds;
+        em.AddComponent(piece, box);
     }
 }
 
@@ -208,6 +212,9 @@ public:
 
 int main() {
     Engine engine(1024, 768, "Superstore");
+    // CollisionSystem plays "land" when the player comes down onto something, and the game stops
+    // with an error if no sound has that name.
+    engine.GetSoundManager().RegisterSound(gResourcePath + "footstep_grass_003.ogg", "land");
     auto scene = engine.MakeScene();
 
     // The store background is cut into four pieces, one map file each. They don't overlap, and
@@ -222,28 +229,36 @@ int main() {
     LoadPieces(engine, *scene, gResourcePath, "store-furniture.map", 10);
 
     // The player is a stand-in until the partner's art arrives: the platformer's character picture
-    // (the first 128 x 128 cell of the characters sheet) drawn at 64 x 64. It starts in the
-    // top-left part of the store, which is the part the window shows without a camera. Location is
-    // the top-left corner, in world pixels. Layer 20 puts it above the background (layer 0).
-    // MovementComponent holds its velocity and InputComponent makes it listen to the keyboard.
+    // (the first 128 x 128 cell of the characters sheet) drawn at 64 x 64. It starts just inside
+    // the entrance door, in its left half so the whole player is visible without a camera.
+    // Location is the top-left corner, in world pixels. Layer 20 puts it above the background
+    // (layer 0). MovementComponent holds its velocity and InputComponent makes it listen to the
+    // keyboard.
     auto& em = scene->GetEntityManager();
     ECSEngine::EntityID player = em.CreateEntity("player");
-    em.AddComponent(player, ECSEngine::LocationComponent{{480, 320}});
+    em.AddComponent(player, ECSEngine::LocationComponent{{940, 256}});
     em.AddComponent(player, ECSEngine::MovementComponent{{0, 0}});
     ECSEngine::SpriteID playerPicture = engine.GetSpriteManager().RegisterTexture(
         gResourcePath + "spritesheet-characters-default.png", ECSEngine::Rect{{0, 0}, 128, 128});
     em.AddComponent(player, ECSEngine::SpriteComponent(playerPicture,
                                                        ECSEngine::Rect{{0, 0}, 64, 64}, true, 20));
     em.AddComponent(player, ECSEngine::InputComponent(player));
+    // The player's box matches the 64 x 64 picture. It isn't static, so it can be pushed.
+    ECSEngine::CollisionComponent playerBox;
+    playerBox.collisionBox = ECSEngine::Rect{{0, 0}, 64, 64};
+    em.AddComponent(player, playerBox);
 
-    // Order matters: the keys are read, turned into a velocity, the velocity moves the player, and
-    // last SpriteSystem draws everything. No camera yet: the window shows the world from (0, 0)
-    // to (1024, 768).
+    // Order matters: the keys are read, turned into a velocity, the boxes are remembered, the
+    // velocity moves the player, the player is pushed out of anything it moved into, and last
+    // SpriteSystem draws everything. No camera yet: the window shows the world from (0, 0) to
+    // (1024, 768).
     auto& systems = scene->GetSystemManager();
     systems.AddSystem(std::make_unique<ECSEngine::KeyboardSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<TopDownInputSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<PauseSystem<COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::MovementSystem<COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::CollisionSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::SpriteSystem<COMPONENTS>>());
 
     engine.AddScene(scene);
