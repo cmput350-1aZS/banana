@@ -243,9 +243,10 @@ int main() {
     em.AddComponent(player, ECSEngine::SpriteComponent(playerPicture,
                                                        ECSEngine::Rect{{0, 0}, 64, 64}, true, 20));
     em.AddComponent(player, ECSEngine::InputComponent(player));
-    // The player's box matches the 64 x 64 picture. It isn't static, so it can be pushed.
+    // The player's box covers only the drawn body (about 41 x 50 of the 64 x 64 picture), so it
+    // fits the 64-wide aisles with room to spare. It isn't static, so it can be pushed.
     ECSEngine::CollisionComponent playerBox;
-    playerBox.collisionBox = ECSEngine::Rect{{0, 0}, 64, 64};
+    playerBox.collisionBox = ECSEngine::Rect{{10, 16}, 44, 48};
     em.AddComponent(player, playerBox);
 
     // Order matters: the keys are read, turned into a velocity, the boxes are remembered, the
