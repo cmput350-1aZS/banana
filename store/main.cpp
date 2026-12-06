@@ -1,13 +1,16 @@
 // Shows the store background (floor, wall, side borders, bottom strip) and the furniture. The
 // store is 2048x2016 but the window is 1024x768, so only the top-left part is visible until a
 // camera is added. The camera comes later.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <random>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 // These structs must be declared before the system headers below, which name them directly
 #include "CameraSystem.h"
@@ -167,6 +170,57 @@ void LoadPieces(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const s
     }
 }
 
+// How many spots start with a banana besides spots 1 and 4, which always do.
+const std::size_t kRandomStartBananas = 5;
+
+// Reads the banana spots from path + file: how many spots there are, then one "x y" line per spot,
+// in spot order (the first line is spot 1). (x, y) is the top-left corner of a banana on that spot.
+// Every spot is an entity that always exists. A spot with a SpriteComponent holds a banana; a spot
+// without one is empty. Spots 1 and 4 start with a banana, plus kRandomStartBananas random others.
+void LoadBananaSpots(ECSEngine::SceneView<COMPONENTS>& scene, const std::string& path,
+                     const std::string& file, ECSEngine::SpriteID bananaPicture,
+                     std::uint8_t layer) {
+    std::ifstream in(path + file);
+    if (!in) {
+        std::cerr << "cannot open " << path + file << "\n";
+        return;
+    }
+
+    int count;
+    if (!(in >> count)) {
+        std::cerr << file << ": no spot count\n";
+        return;
+    }
+
+    // A banana is 48 x 48 and isn't solid, so it gets no CollisionComponent.
+    const ECSEngine::SpriteComponent banana(bananaPicture, ECSEngine::Rect{{0, 0}, 48, 48}, true,
+                                            layer);
+    auto& em = scene.GetEntityManager();
+    std::vector<ECSEngine::EntityID> others;  // the spots that may or may not start full
+    for (int i = 0; i < count; i++) {
+        float x, y;
+        if (!(in >> x >> y)) {
+            std::cerr << file << ": expected " << count << " spots, found " << i << "\n";
+            return;
+        }
+
+        ECSEngine::EntityID spot = em.CreateEntity("banana spot");
+        em.AddComponent(spot, ECSEngine::LocationComponent{{x, y}});
+        if (i == 0 || i == 3) {  // spots 1 and 4
+            em.AddComponent(spot, banana);
+        } else {
+            others.push_back(spot);
+        }
+    }
+
+    // Shuffle the other spots into a random order and fill the first few.
+    std::mt19937 generator(std::random_device{}());
+    std::shuffle(others.begin(), others.end(), generator);
+    for (std::size_t i = 0; i < kRandomStartBananas && i < others.size(); i++) {
+        em.AddComponent(others[i], banana);
+    }
+}
+
 // Speed of the player walking in the store, in pixels per second. A guess to be tuned.
 const float kWalkSpeed = 300;
 
@@ -248,6 +302,12 @@ int main() {
     ECSEngine::CollisionComponent playerBox;
     playerBox.collisionBox = ECSEngine::Rect{{10, 16}, 44, 48};
     em.AddComponent(player, playerBox);
+
+    // The banana picture: the whole 48 x 48 file, drawn at its own size so the pixels stay sharp.
+    ECSEngine::SpriteID bananaPicture = engine.GetSpriteManager().RegisterTexture(
+        gResourcePath + "banana.png", ECSEngine::Rect{{0, 0}, 48, 48});
+    // Layer 15: above the furniture (10), so bananas on shelves show, and below the player (20).
+    LoadBananaSpots(*scene, gResourcePath, "store-bananas.map", bananaPicture, 15);
 
     // Order matters: the keys are read, turned into a velocity, the boxes are remembered, the
     // velocity moves the player, the player is pushed out of anything it moved into, and last
