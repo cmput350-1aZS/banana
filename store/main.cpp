@@ -13,14 +13,17 @@
 #include <vector>
 
 // These structs must be declared before the system headers below, which name them directly
+#include "BananaBagComponent.h"
 #include "CameraSystem.h"
 #include "CollisionComponent.h"
 #include "CollisionLateSystem.h"
 #include "CollisionSystem.h"
 #include "ECSEngine.h"
 #include "EntityManager.h"
+#include "GrabSystem.h"
 #include "GravityComponent.h"
 #include "GravitySystem.h"
+#include "HudSystem.h"
 #include "InputComponent.h"
 #include "InputSystem.h"
 #include "KeyboardSystem.h"
@@ -45,7 +48,8 @@ std::string gResourcePath = "../assets/";
     ECSEngine::LocationComponent, ECSEngine::MovementComponent, ECSEngine::CollisionComponent, \
         ECSEngine::SpriteComponent, ECSEngine::SpawnComponent, ECSEngine::CameraComponent,     \
         ECSEngine::CameraFollower, ECSEngine::InputComponent, ECSEngine::GravityComponent,     \
-        ECSEngine::CameraShake, ECSEngine::ScoreComponent, ECSEngine::RespawnComponent
+        ECSEngine::CameraShake, ECSEngine::ScoreComponent, ECSEngine::RespawnComponent,        \
+        BananaBagComponent
 using Engine = ECSEngine::ECSEngine<COMPONENTS>;
 
 // Reads the dictionary at the start of a level file: "dictionary 1", then one line per letter:
@@ -304,10 +308,40 @@ int main() {
     ECSEngine::CollisionComponent playerBox;
     playerBox.collisionBox = ECSEngine::Rect{{10, 16}, 44, 48};
     em.AddComponent(player, playerBox);
+    em.AddComponent(player, BananaBagComponent{});  // starts empty
 
     // The banana picture: the whole 48 x 48 file, drawn at its own size so the pixels stay sharp.
     ECSEngine::SpriteID bananaPicture = engine.GetSpriteManager().RegisterTexture(
         gResourcePath + "banana.png", ECSEngine::Rect{{0, 0}, 48, 48});
+    // HUD pictures: an empty banana slot (a faint grey banana, same size as banana.png) and the
+    // dark box drawn behind the HUD, sized for 3 slots.
+    ECSEngine::SpriteID ghostPicture = engine.GetSpriteManager().RegisterTexture(
+        gResourcePath + "banana-ghost.png", ECSEngine::Rect{{0, 0}, 48, 48});
+    ECSEngine::SpriteID panelPicture = engine.GetSpriteManager().RegisterTexture(
+        gResourcePath + "hud-panel.png", ECSEngine::Rect{{0, 0}, 136, 100});
+    // banana.png again, under its own ID: GrabSystem treats anything showing bananaPicture as a
+    // banana to grab, so the HUD's full slots must use a different ID.
+    ECSEngine::SpriteID hudBananaPicture = engine.GetSpriteManager().RegisterTexture(
+        gResourcePath + "banana.png", ECSEngine::Rect{{0, 0}, 48, 48});
+
+    // The HUD panel: stuck to the screen (worldSpace false) with its top-left corner at window
+    // pixel (8, 6). Layer 250 draws it above the whole store; the banana slots go on 251, above it.
+    ECSEngine::EntityID hudPanel = em.CreateEntity("hud panel");
+    em.AddComponent(hudPanel, ECSEngine::LocationComponent{{8, 6}});
+    em.AddComponent(hudPanel, ECSEngine::SpriteComponent(panelPicture,
+                                                         ECSEngine::Rect{{0, 0}, 136, 100},
+                                                         false, 250));
+    // One slot per banana the player can carry, all starting empty (ghost). The HudSystem will
+    // swap each slot's picture, so the slot IDs are kept in hudSlots.
+    std::vector<ECSEngine::EntityID> hudSlots;
+    for (int i = 0; i < kMaxBananas; i++) {
+        ECSEngine::EntityID slot = em.CreateEntity("hud slot");
+        em.AddComponent(slot, ECSEngine::LocationComponent{{static_cast<float>(16 + 40 * i), 60.0f}});
+        em.AddComponent(slot, ECSEngine::SpriteComponent(ghostPicture,
+                                                         ECSEngine::Rect{{0, 0}, 32, 32},
+                                                         false, 251));
+        hudSlots.push_back(slot);
+    }
     // Layer 15: above the furniture (10), so bananas on shelves show, and below the player (20).
     LoadBananaSpots(*scene, gResourcePath, "store-bananas.map", bananaPicture, 15);
 
@@ -318,6 +352,9 @@ int main() {
     auto& systems = scene->GetSystemManager();
     systems.AddSystem(std::make_unique<ECSEngine::KeyboardSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<TopDownInputSystem<COMPONENTS>>());
+    systems.AddSystem(std::make_unique<GrabSystem<COMPONENTS>>(bananaPicture));
+    systems.AddSystem(
+        std::make_unique<HudSystem<COMPONENTS>>(hudSlots, hudBananaPicture, ghostPicture));
     systems.AddSystem(std::make_unique<PauseSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::MovementSystem<COMPONENTS>>());
