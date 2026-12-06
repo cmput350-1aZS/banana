@@ -254,10 +254,12 @@ public:
             // held together cancel out. shortcut: a diagonal is about 1.4x faster than straight,
             // fix it by dividing by the vector length once it matters.
             velocity = {0, 0};
-            if (keys[ECSEngine::Key::Right]) velocity.x += kWalkSpeed;
-            if (keys[ECSEngine::Key::Left]) velocity.x -= kWalkSpeed;
-            if (keys[ECSEngine::Key::Down]) velocity.y += kWalkSpeed;  // screen y points down
-            if (keys[ECSEngine::Key::Up]) velocity.y -= kWalkSpeed;
+            // WASD is the design's control scheme; the arrow keys also work.
+            if (keys[ECSEngine::Key::D] || keys[ECSEngine::Key::Right]) velocity.x += kWalkSpeed;
+            if (keys[ECSEngine::Key::A] || keys[ECSEngine::Key::Left]) velocity.x -= kWalkSpeed;
+            // screen y points down
+            if (keys[ECSEngine::Key::S] || keys[ECSEngine::Key::Down]) velocity.y += kWalkSpeed;
+            if (keys[ECSEngine::Key::W] || keys[ECSEngine::Key::Up]) velocity.y -= kWalkSpeed;
         }
 
         return ECSEngine::kContinue;
