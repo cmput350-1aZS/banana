@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <vector>
 #include <cmath>
+#include <algorithm>
 
 #include "CameraComponent.h"
 #include "Entity.h"
@@ -54,6 +55,42 @@ public:
             const auto& spriteComponent = entities.template GetComponent<SpriteComponent>(id);
 
             boxes[spriteComponent.layer].push_back(id);
+        }
+        // sort sprites from back to front
+        for (auto& box : boxes) {
+            std::stable_sort(box.begin(), box.end(),
+                [&entities](EntityID a, EntityID b) {
+                    const auto& spriteA =
+                        entities.template GetComponent<SpriteComponent>(a);
+                    const auto& spriteB =
+                        entities.template GetComponent<SpriteComponent>(b);
+
+                    // screen-space sprites keep their original order
+                    if (!spriteA.worldSpace || !spriteB.worldSpace) {
+                        return false;
+                    }
+
+                    float depthA = 0.0f;
+                    float depthB = 0.0f;
+
+                    if (entities.template HasComponent<LocationComponent>(a)) {
+                        const auto& loc =
+                            entities.template GetComponent<LocationComponent>(a).loc;
+
+                        depthA = loc.y + spriteA.bounds.topLeft.y
+                                    + spriteA.bounds.height;
+                    }
+
+                    if (entities.template HasComponent<LocationComponent>(b)) {
+                        const auto& loc =
+                            entities.template GetComponent<LocationComponent>(b).loc;
+
+                        depthB = loc.y + spriteB.bounds.topLeft.y
+                                    + spriteB.bounds.height;
+                    }
+
+                    return depthA < depthB;
+                });
         }
 
         window->clear();

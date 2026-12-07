@@ -49,8 +49,10 @@
 #include "SpriteManager.h"
 #include "SpriteSystem.h"
 
+#include <SFML/Graphics/Image.hpp>
+
 // Where the PNGs and map files are, relative to the folder the program runs from (build/store).
-std::string gResourcePath = "../assets/";
+std::string gResourcePath = "../../assets/";
 
 #define COMPONENTS                                                                             \
     ECSEngine::LocationComponent, ECSEngine::MovementComponent, ECSEngine::CollisionComponent, \
@@ -182,11 +184,132 @@ void LoadPieces(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const s
         ECSEngine::EntityID piece = em.CreateEntity("furniture");
         em.AddComponent(piece, ECSEngine::LocationComponent{{x, y}});
         em.AddComponent(piece, ECSEngine::SpriteComponent(sprite, bounds, true, layer));
-        ECSEngine::CollisionComponent box;
-        box.staticEntity = 1;
-        box.collisionBox = bounds;
-        em.AddComponent(piece, box);
+        // ECSEngine::CollisionComponent box;
+        // box.staticEntity = 1;
+        // box.collisionBox = bounds;
+        // em.AddComponent(piece, box);
     }
+}
+// loads pink rectangles from an image and turns them into static collision boxes
+void LoadCollisionImage(Engine& engine,
+                       ECSEngine::SceneView<COMPONENTS>& scene,
+                       const std::string& path,
+                       const std::string& file) {
+
+    sf::Image image;
+
+    if (!image.loadFromFile(path + file)) {
+        std::cerr << "cannot open " << path + file << "\n";
+        return;
+    }
+
+    const auto imageSize = image.getSize();
+    const unsigned int width = imageSize.x;
+    const unsigned int height = imageSize.y;
+
+    // remember which pixels have already been checked
+    std::vector<bool> visited(width * height, false);
+
+    auto isPink = [&](unsigned int x, unsigned int y) {
+        sf::Color color = image.getPixel({x, y});
+
+        return color.a > 200 &&
+               color.r > 120 &&
+               color.g < 100 &&
+               color.b > 40 &&
+               color.b < 150;
+    };
+
+    auto& em = scene.GetEntityManager();
+
+    int loadedCount = 0;
+    // find each separate pink rectangle
+    for (unsigned int y = 0; y < height; y++) {
+        for (unsigned int x = 0; x < width; x++) {
+
+            std::size_t startIndex = y * width + x;
+
+            if (visited[startIndex] || !isPink(x, y)) {
+                continue;
+            }
+
+            // explore every connected pink pixel
+            std::vector<std::pair<unsigned int, unsigned int>> stack;
+            stack.push_back({x, y});
+            visited[startIndex] = true;
+
+            unsigned int minX = x;
+            unsigned int maxX = x;
+            unsigned int minY = y;
+            unsigned int maxY = y;
+
+            while (!stack.empty()) {
+                auto [px, py] = stack.back();
+                stack.pop_back();
+
+                minX = std::min(minX, px);
+                maxX = std::max(maxX, px);
+                minY = std::min(minY, py);
+                maxY = std::max(maxY, py);
+
+                const int dx[] = {-1, 1, 0, 0};
+                const int dy[] = {0, 0, -1, 1};
+
+                for (int i = 0; i < 4; i++) {
+                    int nx = static_cast<int>(px) + dx[i];
+                    int ny = static_cast<int>(py) + dy[i];
+
+                    if (nx < 0 || ny < 0 ||
+                        nx >= static_cast<int>(width) ||
+                        ny >= static_cast<int>(height)) {
+                        continue;
+                    }
+
+                    unsigned int ux = static_cast<unsigned int>(nx);
+                    unsigned int uy = static_cast<unsigned int>(ny);
+
+                    std::size_t index = uy * width + ux;
+
+                    if (!visited[index] && isPink(ux, uy)) {
+                        visited[index] = true;
+                        stack.push_back({ux, uy});
+                    }
+                }
+            }
+
+            // calculate rectangle dimensions
+            float rectX = static_cast<float>(minX);
+            float rectY = static_cast<float>(minY);
+            float rectWidth = static_cast<float>(maxX - minX + 1);
+            float rectHeight = static_cast<float>(maxY - minY + 1);
+
+            // keep collision boxes inside the game world
+            rectHeight = std::min(rectHeight, 2016.0f - rectY);
+
+            if (rectHeight <= 0) {
+                continue;
+            }
+
+            // create an invisible static collision entity
+            ECSEngine::EntityID obstacle =
+                em.CreateEntity("furniture collision");
+
+            em.AddComponent(
+                obstacle,
+                ECSEngine::LocationComponent{{rectX, rectY}}
+            );
+
+            ECSEngine::CollisionComponent box;
+            box.staticEntity = 1;
+            box.collisionBox =
+                ECSEngine::Rect{{0, 0}, rectWidth, rectHeight};
+
+            em.AddComponent(obstacle, box);
+            loadedCount++;
+        }
+    }
+
+    std::cout << "loaded collision rectangles from " << file << "\n";
 }
 
 // How many spots start with a banana besides spots 1 and 4, which always do.
@@ -327,7 +450,7 @@ int main() {
     // Furniture goes on layer 10: above the background (0) and below the player (20), so for now
     // the player is always drawn on top of it.
     LoadPieces(engine, *scene, gResourcePath, "store-furniture.map", 10);
-
+    LoadCollisionImage(engine, *scene, gResourcePath, "store-collision.png");
     // The player is the monkey: the 80 x 112 box at column 2, row 1 of characters.png (standing,
     // facing down), drawn at its own 80 x 112 so the pixels stay sharp. It starts just inside
     // the entrance door, in its left half so the whole player is visible without a camera.
@@ -353,7 +476,7 @@ int main() {
         }
     }
     em.AddComponent(player, ECSEngine::SpriteComponent(playerFacing.pictures[0][1],
-                                                       ECSEngine::Rect{{-40, -56}, 80, 112}, true, 20));
+                                                       ECSEngine::Rect{{-40, -56}, 80, 112}, true, 10));
     em.AddComponent(player, playerFacing);
     em.AddComponent(player, ECSEngine::InputComponent(player));
     // The player's box covers only the monkey's feet (the bottom 28 px of the 80 x 112 picture,
