@@ -20,6 +20,7 @@ public:
     bool worldSpace;  // If false, this sprite is drawn in screen space instead of world space
     std::uint8_t layer = 128; // WILL CHANGE LATER
 
+    float rotation = 0.0f; // rotation in degrees
 private:
 };
 

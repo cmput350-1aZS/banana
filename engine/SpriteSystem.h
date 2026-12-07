@@ -5,6 +5,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <cmath>
 
 #include "CameraComponent.h"
 #include "Entity.h"
@@ -106,28 +107,54 @@ public:
                 float screenBottom =
                     drawPosition.y + static_cast<float>(sourceRect.size.y) * scaleY;
 
+                // calculate the sprite center
+                float centerX = (screenLeft + screenRight) / 2.0f;
+                float centerY = (screenTop + screenBottom) / 2.0f;
+
+                // convert degrees to radians
+                float angle = spriteComponent.rotation * 3.14159265f / 180.0f;
+
+                float cosAngle = std::cos(angle);
+                float sinAngle = std::sin(angle);
+
+                // rotate a point around the sprite center
+                auto rotatePoint = [&](float x, float y) -> sf::Vector2f {
+                    float dx = x - centerX;
+                    float dy = y - centerY;
+
+                    return {
+                        centerX + dx * cosAngle - dy * sinAngle,
+                        centerY + dx * sinAngle + dy * cosAngle
+                    };
+                };
+
+                sf::Vector2f topLeftPosition = rotatePoint(screenLeft, screenTop);
+                sf::Vector2f topRightPosition = rotatePoint(screenRight, screenTop);
+                sf::Vector2f bottomLeftPosition = rotatePoint(screenLeft, screenBottom);
+                sf::Vector2f bottomRightPosition = rotatePoint(screenRight, screenBottom);
+
                 float sheetLeft = sourceRect.position.x;
                 float sheetRight = sourceRect.position.x + sourceRect.size.x;
                 float sheetTop = sourceRect.position.y;
                 float sheetBottom = sourceRect.position.y + sourceRect.size.y;
 
                 sf::Vertex topLeft;
-                topLeft.position = {screenLeft, screenTop};
+                topLeft.position = topLeftPosition;
                 topLeft.texCoords = {sheetLeft, sheetTop};
                 vertices.append(topLeft);
 
                 sf::Vertex topRight;
-                topRight.position = {screenRight, screenTop};
+                topRight.position = topRightPosition;
                 topRight.texCoords = {sheetRight, sheetTop};
                 vertices.append(topRight);
 
                 sf::Vertex bottomLeft;
-                bottomLeft.position = {screenLeft, screenBottom};
+                bottomLeft.position = bottomLeftPosition;
                 bottomLeft.texCoords = {sheetLeft, sheetBottom};
                 vertices.append(bottomLeft);
 
                 sf::Vertex bottomRight;
-                bottomRight.position = {screenRight, screenBottom};
+                bottomRight.position = bottomRightPosition;
                 bottomRight.texCoords = {sheetRight, sheetBottom};
                 vertices.append(bottomRight);
 

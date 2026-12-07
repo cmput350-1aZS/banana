@@ -45,7 +45,7 @@ SpriteID SpriteManager::RegisterTexture(const std::string& texturePath, const Re
 
     // A Texture can't copy out part of an Image, so cut the sprite into its own Image first.
     // {0, 0} is the corner of piece.
-    sf::Image piece({static_cast<unsigned>(width), static_cast<unsigned>(height)});
+    sf::Image piece(sf::Vector2u(static_cast<unsigned>(width), static_cast<unsigned>(height)));
     if (!piece.copy(source, {0, 0}, area)) {
         throw std::runtime_error("failed to copy");
     }

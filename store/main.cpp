@@ -16,6 +16,10 @@
 #include "BananaBagComponent.h"
 #include "BananaRespawnSystem.h"
 #include "BananaTimerComponent.h"
+#include "BananaProjectileComponent.h"
+#include "BananaThrowSystem.h"
+#include "BananaProjectileSystem.h"
+
 #include "CameraSystem.h"
 #include "CollisionComponent.h"
 #include "CollisionLateSystem.h"
@@ -53,7 +57,7 @@ std::string gResourcePath = "../assets/";
         ECSEngine::SpriteComponent, ECSEngine::SpawnComponent, ECSEngine::CameraComponent,     \
         ECSEngine::CameraFollower, ECSEngine::InputComponent, ECSEngine::GravityComponent,     \
         ECSEngine::CameraShake, ECSEngine::ScoreComponent, ECSEngine::RespawnComponent,        \
-        BananaBagComponent, BananaTimerComponent, ECSEngine::FacingComponent
+        BananaBagComponent, BananaTimerComponent, ECSEngine::FacingComponent, ECSEngine::BananaProjectileComponent
 using Engine = ECSEngine::ECSEngine<COMPONENTS>;
 
 // Reads the dictionary at the start of a level file: "dictionary 1", then one line per letter:
@@ -359,6 +363,29 @@ int main() {
     playerBox.collisionBox = ECSEngine::Rect{{18, 80}, 44, 28};
     em.AddComponent(player, playerBox);
     em.AddComponent(player, BananaBagComponent{});  // starts empty
+    
+
+    // create camera entity
+    ECSEngine::EntityID cameraEntity = em.CreateEntity("camera");
+
+    ECSEngine::CameraComponent camera;
+
+    camera.position = {1024.0f, 1008.0f};
+    camera.worldUnitsPerPixel = 1.0f;
+
+    camera.worldWidth = 2048.0f;
+    camera.worldHeight = 2016.0f;
+
+    camera.speed = 1.0f;
+
+    em.AddComponent(cameraEntity, camera);
+
+    // make camera follow the player
+    ECSEngine::CameraFollower follower;
+    follower.entityID = player;
+
+    em.AddComponent(cameraEntity, follower);
+
 
     // The banana picture: the whole 48 x 48 file, drawn at its own size so the pixels stay sharp.
     ECSEngine::SpriteID bananaPicture = engine.GetSpriteManager().RegisterTexture(
@@ -373,7 +400,8 @@ int main() {
     // banana to grab, so the HUD's full slots must use a different ID.
     ECSEngine::SpriteID hudBananaPicture = engine.GetSpriteManager().RegisterTexture(
         gResourcePath + "banana.png", ECSEngine::Rect{{0, 0}, 48, 48});
-
+    ECSEngine::SpriteID thrownBananaPicture = engine.GetSpriteManager().RegisterTexture(
+    gResourcePath + "banana.png", ECSEngine::Rect{{0, 0}, 48, 48});
     // The HUD panel: stuck to the screen (worldSpace false) with its top-left corner at window
     // pixel (8, 6). Layer 250 draws it above the whole store; the banana slots go on 251, above it.
     ECSEngine::EntityID hudPanel = em.CreateEntity("hud panel");
@@ -401,9 +429,15 @@ int main() {
     // SpriteSystem draws everything. No camera yet: the window shows the world from (0, 0) to
     // (1024, 768).
     auto& systems = scene->GetSystemManager();
+
     systems.AddSystem(std::make_unique<ECSEngine::KeyboardSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<TopDownInputSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::FacingSystem<COMPONENTS>>());
+
+    // throw bananas in the direction the player is facing
+    systems.AddSystem(
+        std::make_unique<BananaThrowSystem<COMPONENTS>>(thrownBananaPicture));
+
     systems.AddSystem(std::make_unique<GrabSystem<COMPONENTS>>(bananaPicture));
     systems.AddSystem(std::make_unique<BananaRespawnSystem<COMPONENTS>>(bananaSpots, bananaPicture,
                                                                         bananaLayer));
@@ -413,6 +447,14 @@ int main() {
     systems.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::MovementSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::CollisionSystem<COMPONENTS>>());
+
+    // update thrown bananas (spin them and remove them after their lifetime)
+    systems.AddSystem(std::make_unique<BananaProjectileSystem<COMPONENTS>>());
+
+    // update camera after player movement and collision
+    systems.AddSystem(std::make_unique<ECSEngine::CameraSystem<COMPONENTS>>());
+
+    // draw everything using the updated camera
     systems.AddSystem(std::make_unique<ECSEngine::SpriteSystem<COMPONENTS>>());
 
     engine.AddScene(scene);

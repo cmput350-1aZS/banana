@@ -1,9 +1,9 @@
+
 #pragma once
 
 #include <algorithm>
 #include <random>
 #include <string>
-#include <unordered_map>
 
 #include "CameraComponent.h"
 #include "CameraFollowerComponent.h"
@@ -13,11 +13,8 @@
 #include "LocationComponent.h"
 #include "MathUtil.h"
 #include "Scene.h"
-#include "SpriteComponent.h"
 #include "SystemManager.h"
 #include "WindowManager.h"
-#include <SFML/Graphics/Sprite.hpp>
-#include <SFML/Graphics/Texture.hpp>
 
 namespace ECSEngine {
 
@@ -29,8 +26,11 @@ public:
         return name;
     }
 
-    tSystemReturn Run(EngineView<Components...>* /*engine*/,
-                      SceneView<Components...>* scene) override {
+    tSystemReturn Run(
+        EngineView<Components...>* /*engine*/,
+        SceneView<Components...>* scene
+    ) override {
+
         auto& entities = scene->GetEntityManager();
         auto& windowManager = scene->GetWindowManager();
 
@@ -40,6 +40,7 @@ public:
         EntityID targetID = 0;
         bool foundFollower = false;
 
+        // find camera and player
         for (const Entity& entity : entities) {
             const EntityID id = entity.GetID();
 
@@ -56,20 +57,28 @@ public:
             }
 
             if (entities.template HasComponent<CameraFollower>(id)) {
-                targetID = entities.template GetComponent<CameraFollower>(id).entityID;
+                targetID =
+                    entities.template GetComponent<CameraFollower>(id).entityID;
+
                 foundFollower = true;
             }
         }
 
-        if (camera == nullptr || !foundFollower || !entities.IsValid(targetID) ||
+        // check that the camera and player exist
+        if (camera == nullptr ||
+            !foundFollower ||
+            !entities.IsValid(targetID) ||
             !entities.template HasComponent<LocationComponent>(targetID)) {
             return kContinue;
         }
 
-        if (camera->worldUnitsPerPixel <= 0.0f) {
+        if (camera->worldUnitsPerPixel <= 0.0f ||
+            camera->worldWidth <= 0.0f ||
+            camera->worldHeight <= 0.0f) {
             return kContinue;
         }
 
+        // check if player has camera shake
         if (entities.template HasComponent<CameraShake>(targetID)) {
             shake = &entities.template GetComponent<CameraShake>(targetID);
         }
@@ -80,79 +89,82 @@ public:
             return kContinue;
         }
 
-        const float windowWidth = static_cast<float>(window->getSize().x);
+        const float windowWidth =
+            static_cast<float>(window->getSize().x);
 
-        if (windowWidth <= 0.0f) {
+        const float windowHeight =
+            static_cast<float>(window->getSize().y);
+
+        if (windowWidth <= 0.0f || windowHeight <= 0.0f) {
             return kContinue;
         }
 
+        // set camera zoom
         windowManager.SetWorldScale(camera->worldUnitsPerPixel);
 
-        const Point2D targetPosition =
+        // get player's world position
+        const Point2D playerPosition =
             entities.template GetComponent<LocationComponent>(targetID).loc;
 
-        const float screenX = windowManager.WorldToWindow(targetPosition.x);
+        // calculate half of the visible world dimensions
+        const float halfWidth =
+            windowWidth * camera->worldUnitsPerPixel / 2.0f;
 
-        // The rectangles are defined in screen coordinates.
-        const float hardLeft = camera->hardExclusion.topLeft.x;
-        const float hardRight = camera->hardExclusion.topLeft.x + camera->hardExclusion.width;
+        const float halfHeight =
+            windowHeight * camera->worldUnitsPerPixel / 2.0f;
 
-        const float softLeft = camera->softExclusion.topLeft.x;
-        const float softRight = camera->softExclusion.topLeft.x + camera->softExclusion.width;
+        // follow player horizontally
+        float desiredX = playerPosition.x;
 
-        float desiredScreenX = screenX;
-        bool hardFollow = false;
-        bool softFollow = false;
+        // follow player vertically
+        float desiredY = playerPosition.y;
 
-        // Hard boundary: move the camera immediately.
-        if (screenX < hardLeft) {
-            desiredScreenX = hardLeft;
-            hardFollow = true;
-        } else if (screenX > hardRight) {
-            desiredScreenX = hardRight;
-            hardFollow = true;
-        }
-        // Soft boundary: smoothly move the camera.
-        else if (screenX < softLeft) {
-            desiredScreenX = softLeft;
-            softFollow = true;
-        } else if (screenX > softRight) {
-            desiredScreenX = softRight;
-            softFollow = true;
+        // clamp horizontal camera position to store boundaries
+        if (camera->worldWidth <= halfWidth * 2.0f) {
+            // store is narrower than the screen
+            desiredX = camera->worldWidth / 2.0f;
+        } else {
+            desiredX = std::clamp(
+                desiredX,
+                halfWidth,
+                camera->worldWidth - halfWidth
+            );
         }
 
-        if (hardFollow || softFollow) {
-            const float desiredCenterX = targetPosition.x - (desiredScreenX - windowWidth / 2.0f) *
-                                                                camera->worldUnitsPerPixel;
-
-            if (hardFollow) {
-                camera->position.x = desiredCenterX;
-            } else {
-                const float smoothing = std::clamp(camera->speed, 0.0f, 1.0f);
-
-                camera->position.x += (desiredCenterX - camera->position.x) * smoothing;
-            }
+        // clamp vertical camera position to store boundaries
+        if (camera->worldHeight <= halfHeight * 2.0f) {
+            // store is shorter than the screen
+            desiredY = camera->worldHeight / 2.0f;
+        } else {
+            desiredY = std::clamp(
+                desiredY,
+                halfHeight,
+                camera->worldHeight - halfHeight
+            );
         }
 
-        // Keep the camera's vertical position fixed.
+        // update camera position
+        camera->position.x = desiredX;
+        camera->position.y = desiredY;
+
         Point2D cameraCenter = camera->position;
 
-        // Apply a changing shake offset while the shake is active.
+        // apply camera shake
         if (shake != nullptr && shake->frameLimit > 0) {
             static std::mt19937 generator(std::random_device{}());
-            static std::uniform_real_distribution<float> shakeDistribution(-1.0f, 1.0f);
+            static std::uniform_real_distribution<float> distribution(-1.0f, 1.0f);
 
-            cameraCenter.x += shake->offset.x * shakeDistribution(generator);
-
-            cameraCenter.y += shake->offset.y * shakeDistribution(generator);
+            cameraCenter.x += shake->offset.x * distribution(generator);
+            cameraCenter.y += shake->offset.y * distribution(generator);
 
             --shake->frameLimit;
         }
 
+        // update window camera
         windowManager.SetWorldCenter(cameraCenter);
 
         return kContinue;
     }
 };
 
-}  // namespace ECSEngine
+} // namespace ECSEngine
