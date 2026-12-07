@@ -1,8 +1,10 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "BananaBagComponent.h"
+#include "BananaTimerComponent.h"
 #include "ECSEngine.h"
 #include "Keyboard.h"
 #include "LocationComponent.h"
@@ -37,6 +39,9 @@ public:
         }
 
         auto& em = scene->GetEntityManager();
+        // The spots emptied this frame. Their timers are made after the loop, because making an
+        // entity while looping over the entities can break the loop.
+        std::vector<ECSEngine::EntityID> emptied;
         for (auto& e : em) {
             auto id = e.GetID();
             if (!em.IsValid(id) || !em.template HasComponent<BananaBagComponent>(id) ||
@@ -79,7 +84,14 @@ public:
             if (nearest != id) {
                 em.template RemoveComponent<ECSEngine::SpriteComponent>(nearest);
                 bag.held++;
+                emptied.push_back(nearest);
             }
+        }
+
+        // Each grab starts its own wait for a new banana.
+        for (auto spot : emptied) {
+            ECSEngine::EntityID timer = em.CreateEntity("banana timer");
+            em.AddComponent(timer, BananaTimerComponent{kBananaRespawnSeconds, spot});
         }
 
         return ECSEngine::kContinue;

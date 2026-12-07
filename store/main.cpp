@@ -14,6 +14,8 @@
 
 // These structs must be declared before the system headers below, which name them directly
 #include "BananaBagComponent.h"
+#include "BananaRespawnSystem.h"
+#include "BananaTimerComponent.h"
 #include "CameraSystem.h"
 #include "CollisionComponent.h"
 #include "CollisionLateSystem.h"
@@ -49,7 +51,7 @@ std::string gResourcePath = "../assets/";
         ECSEngine::SpriteComponent, ECSEngine::SpawnComponent, ECSEngine::CameraComponent,     \
         ECSEngine::CameraFollower, ECSEngine::InputComponent, ECSEngine::GravityComponent,     \
         ECSEngine::CameraShake, ECSEngine::ScoreComponent, ECSEngine::RespawnComponent,        \
-        BananaBagComponent
+        BananaBagComponent, BananaTimerComponent
 using Engine = ECSEngine::ECSEngine<COMPONENTS>;
 
 // Reads the dictionary at the start of a level file: "dictionary 1", then one line per letter:
@@ -181,35 +183,39 @@ const std::size_t kRandomStartBananas = 5;
 // in spot order (the first line is spot 1). (x, y) is the top-left corner of a banana on that spot.
 // Every spot is an entity that always exists. A spot with a SpriteComponent holds a banana; a spot
 // without one is empty. Spots 1 and 4 start with a banana, plus kRandomStartBananas random others.
-void LoadBananaSpots(ECSEngine::SceneView<COMPONENTS>& scene, const std::string& path,
-                     const std::string& file, ECSEngine::SpriteID bananaPicture,
-                     std::uint8_t layer) {
+// Returns the IDs of every spot made, in spot order, so the respawn system knows which are spots.
+std::vector<ECSEngine::EntityID> LoadBananaSpots(ECSEngine::SceneView<COMPONENTS>& scene,
+                                                 const std::string& path, const std::string& file,
+                                                 ECSEngine::SpriteID bananaPicture,
+                                                 std::uint8_t layer) {
     std::ifstream in(path + file);
     if (!in) {
         std::cerr << "cannot open " << path + file << "\n";
-        return;
+        return {};
     }
 
     int count;
     if (!(in >> count)) {
         std::cerr << file << ": no spot count\n";
-        return;
+        return {};
     }
 
     // A banana is 48 x 48 and isn't solid, so it gets no CollisionComponent.
     const ECSEngine::SpriteComponent banana(bananaPicture, ECSEngine::Rect{{0, 0}, 48, 48}, true,
                                             layer);
     auto& em = scene.GetEntityManager();
+    std::vector<ECSEngine::EntityID> spots;   // every spot, full or empty
     std::vector<ECSEngine::EntityID> others;  // the spots that may or may not start full
     for (int i = 0; i < count; i++) {
         float x, y;
         if (!(in >> x >> y)) {
             std::cerr << file << ": expected " << count << " spots, found " << i << "\n";
-            return;
+            return spots;  // the spots made so far exist, so hand them back
         }
 
         ECSEngine::EntityID spot = em.CreateEntity("banana spot");
         em.AddComponent(spot, ECSEngine::LocationComponent{{x, y}});
+        spots.push_back(spot);
         if (i == 0 || i == 3) {  // spots 1 and 4
             em.AddComponent(spot, banana);
         } else {
@@ -223,6 +229,7 @@ void LoadBananaSpots(ECSEngine::SceneView<COMPONENTS>& scene, const std::string&
     for (std::size_t i = 0; i < kRandomStartBananas && i < others.size(); i++) {
         em.AddComponent(others[i], banana);
     }
+    return spots;
 }
 
 // Speed of the player walking in the store, in pixels per second. A guess to be tuned.
@@ -328,22 +335,23 @@ int main() {
     // pixel (8, 6). Layer 250 draws it above the whole store; the banana slots go on 251, above it.
     ECSEngine::EntityID hudPanel = em.CreateEntity("hud panel");
     em.AddComponent(hudPanel, ECSEngine::LocationComponent{{8, 6}});
-    em.AddComponent(hudPanel, ECSEngine::SpriteComponent(panelPicture,
-                                                         ECSEngine::Rect{{0, 0}, 136, 100},
-                                                         false, 250));
+    em.AddComponent(hudPanel, ECSEngine::SpriteComponent(
+                                  panelPicture, ECSEngine::Rect{{0, 0}, 136, 100}, false, 250));
     // One slot per banana the player can carry, all starting empty (ghost). The HudSystem will
     // swap each slot's picture, so the slot IDs are kept in hudSlots.
     std::vector<ECSEngine::EntityID> hudSlots;
     for (int i = 0; i < kMaxBananas; i++) {
         ECSEngine::EntityID slot = em.CreateEntity("hud slot");
-        em.AddComponent(slot, ECSEngine::LocationComponent{{static_cast<float>(16 + 40 * i), 60.0f}});
-        em.AddComponent(slot, ECSEngine::SpriteComponent(ghostPicture,
-                                                         ECSEngine::Rect{{0, 0}, 32, 32},
-                                                         false, 251));
+        em.AddComponent(slot,
+                        ECSEngine::LocationComponent{{static_cast<float>(16 + 40 * i), 60.0f}});
+        em.AddComponent(slot, ECSEngine::SpriteComponent(
+                                  ghostPicture, ECSEngine::Rect{{0, 0}, 32, 32}, false, 251));
         hudSlots.push_back(slot);
     }
     // Layer 15: above the furniture (10), so bananas on shelves show, and below the player (20).
-    LoadBananaSpots(*scene, gResourcePath, "store-bananas.map", bananaPicture, 15);
+    const std::uint8_t bananaLayer = 15;
+    std::vector<ECSEngine::EntityID> bananaSpots =
+        LoadBananaSpots(*scene, gResourcePath, "store-bananas.map", bananaPicture, bananaLayer);
 
     // Order matters: the keys are read, turned into a velocity, the boxes are remembered, the
     // velocity moves the player, the player is pushed out of anything it moved into, and last
@@ -353,6 +361,8 @@ int main() {
     systems.AddSystem(std::make_unique<ECSEngine::KeyboardSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<TopDownInputSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<GrabSystem<COMPONENTS>>(bananaPicture));
+    systems.AddSystem(std::make_unique<BananaRespawnSystem<COMPONENTS>>(bananaSpots, bananaPicture,
+                                                                        bananaLayer));
     systems.AddSystem(
         std::make_unique<HudSystem<COMPONENTS>>(hudSlots, hudBananaPicture, ghostPicture));
     systems.AddSystem(std::make_unique<PauseSystem<COMPONENTS>>());
