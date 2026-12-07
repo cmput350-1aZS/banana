@@ -353,14 +353,14 @@ int main() {
         }
     }
     em.AddComponent(player, ECSEngine::SpriteComponent(playerFacing.pictures[0][1],
-                                                       ECSEngine::Rect{{0, 0}, 80, 112}, true, 20));
+                                                       ECSEngine::Rect{{-40, -56}, 80, 112}, true, 20));
     em.AddComponent(player, playerFacing);
     em.AddComponent(player, ECSEngine::InputComponent(player));
     // The player's box covers only the monkey's feet (the bottom 28 px of the 80 x 112 picture,
     // centred), because in a top-down view the head may overlap the shelf behind. 44 wide fits
     // the 64-wide aisles with room to spare. It isn't static, so it can be pushed.
     ECSEngine::CollisionComponent playerBox;
-    playerBox.collisionBox = ECSEngine::Rect{{18, 80}, 44, 28};
+    playerBox.collisionBox = ECSEngine::Rect{{-22, 24}, 44, 28};
     em.AddComponent(player, playerBox);
     em.AddComponent(player, BananaBagComponent{});  // starts empty
     

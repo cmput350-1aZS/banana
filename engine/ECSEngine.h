@@ -234,6 +234,11 @@ bool ECSEngine<Components...>::ProcessEvents() {
             return false;
         }
 
+        // update the viewport when the window changes size
+        auto resized = event->template getIf<sf::Event::Resized>();
+        if (resized) {
+            mWindowManager.UpdateViewport();
+        }
         // getIf returns a pointer if the event is a key press, otherwise nothing
         auto pressed = event->template getIf<sf::Event::KeyPressed>();
         if (pressed) {

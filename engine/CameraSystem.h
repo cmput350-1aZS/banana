@@ -108,10 +108,10 @@ public:
 
         // calculate half of the visible world dimensions
         const float halfWidth =
-            windowWidth * camera->worldUnitsPerPixel / 2.0f;
+            WindowManager::kVirtualWidth * camera->worldUnitsPerPixel / 2.0f;
 
         const float halfHeight =
-            windowHeight * camera->worldUnitsPerPixel / 2.0f;
+            WindowManager::kVirtualHeight * camera->worldUnitsPerPixel / 2.0f;
 
         // follow player horizontally
         float desiredX = playerPosition.x;
