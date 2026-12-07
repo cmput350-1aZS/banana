@@ -7,22 +7,65 @@
 
 namespace ECSEngine {
 
-WindowManager::WindowManager(unsigned int width, unsigned int height, const std::string& title)
-    : mWindow(std::make_shared<sf::RenderWindow>(sf::VideoMode({width, height}), title)),
-      mWorldCenter(width / 2.0f, height / 2.0f),
-      mWorldScale(1.0f) {}
+WindowManager::WindowManager(unsigned int width, unsigned int height,
+                             const std::string& title)
+    : mWindow(std::make_shared<sf::RenderWindow>(
+          sf::VideoMode({width, height}), title)),
+      mWorldCenter(kVirtualWidth / 2.0f, kVirtualHeight / 2.0f),
+      mWorldScale(1.0f) {
+    UpdateViewport();
+}
 
-WindowManager::WindowManager(std::shared_ptr<sf::RenderWindow> window) 
+WindowManager::WindowManager(std::shared_ptr<sf::RenderWindow> window)
     : mWindow(window),
-      mWorldCenter(window->getSize().x / 2.0f, window->getSize().y / 2.0f),
-      mWorldScale(1.0f) {}
+      mWorldCenter(kVirtualWidth / 2.0f, kVirtualHeight / 2.0f),
+      mWorldScale(1.0f) {
+    UpdateViewport();
+}
+
+void WindowManager::UpdateViewport() {
+    sf::Vector2u size = mWindow->getSize();
+
+    if (size.x == 0 || size.y == 0) {
+        return;
+    }
+
+    float windowAspect =
+        static_cast<float>(size.x) / static_cast<float>(size.y);
+
+    float virtualAspect = kVirtualWidth / kVirtualHeight;
+
+    float viewportWidth = 1.0f;
+    float viewportHeight = 1.0f;
+    float viewportLeft = 0.0f;
+    float viewportTop = 0.0f;
+
+    // keep the original aspect ratio
+    if (windowAspect > virtualAspect) {
+        viewportWidth = virtualAspect / windowAspect;
+        viewportLeft = (1.0f - viewportWidth) / 2.0f;
+    } else {
+        viewportHeight = windowAspect / virtualAspect;
+        viewportTop = (1.0f - viewportHeight) / 2.0f;
+    }
+
+    // use the fixed 1024 x 768 game coordinates
+    mView.setSize({kVirtualWidth, kVirtualHeight});
+    mView.setCenter({kVirtualWidth / 2.0f, kVirtualHeight / 2.0f});
+
+    // centre the game inside the actual window
+    mView.setViewport(sf::FloatRect(
+        {viewportLeft, viewportTop},
+        {viewportWidth, viewportHeight}
+    ));
+
+    mWindow->setView(mView);
+}
 
 std::shared_ptr<sf::RenderWindow> WindowManager::GetWindow() const { return mWindow; }
 
 Rect WindowManager::GetWindowBounds() const {
-    sf::Vector2u size = mWindow->getSize();
-    return {{0, 0}, static_cast<float>(size.x), static_cast<float>(size.y)};
-    // return Rect();
+    return {{0, 0}, kVirtualWidth, kVirtualHeight};
 }
 
 void WindowManager::DebugDrawRect(const Rect& r, int red, int green, int blue, int alpha) {
@@ -61,12 +104,10 @@ Rect WindowManager::WindowToWorld(const Rect& rect) const {
 }
 
 Point2D WindowManager::WindowToWorld(const Point2D& pt) const {
-    sf::Vector2u size = mWindow->getSize();
-
-    return {(pt.x - size.x / 2.0f) * mWorldScale + mWorldCenter.x,
-            (pt.y - size.y / 2.0f) * mWorldScale + mWorldCenter.y};
-
-    // return Point2D();
+    return {
+        (pt.x - kVirtualWidth / 2.0f) * mWorldScale + mWorldCenter.x,
+        (pt.y - kVirtualHeight / 2.0f) * mWorldScale + mWorldCenter.y
+    };
 }
 
 Rect WindowManager::WorldToWindow(const Rect& rect) const {
@@ -77,20 +118,19 @@ Rect WindowManager::WorldToWindow(const Rect& rect) const {
 }
 
 Point2D WindowManager::WorldToWindow(const Point2D& pt) const {
-    sf::Vector2u size = mWindow->getSize();
-
-    return {(pt.x - mWorldCenter.x) / mWorldScale + size.x / 2.0f,
-            (pt.y - mWorldCenter.y) / mWorldScale + size.y / 2.0f};
-    // return Point2D();
+    return {
+        (pt.x - mWorldCenter.x) / mWorldScale + kVirtualWidth / 2.0f,
+        (pt.y - mWorldCenter.y) / mWorldScale + kVirtualHeight / 2.0f
+    };
 }
 
 void WindowManager::SetCamera(const Point2D& worldPt, const Point2D& screenPt) {
-    sf::Vector2u size = mWindow->getSize();
+    Point2D windowCenter(kVirtualWidth / 2.0f, kVirtualHeight / 2.0f);
 
-    Point2D windowCenter(size.x / 2.0f, size.y / 2.0f);
-
-    mWorldCenter = {worldPt.x - (screenPt.x - windowCenter.x) * mWorldScale,
-                    worldPt.y - (screenPt.y - windowCenter.y) * mWorldScale};
+    mWorldCenter = {
+        worldPt.x - (screenPt.x - windowCenter.x) * mWorldScale,
+        worldPt.y - (screenPt.y - windowCenter.y) * mWorldScale
+    };
 }
 
 Point2D WindowManager::GetWorldCenter() const {
@@ -114,29 +154,23 @@ void WindowManager::SetWorldScale(float worldUnitsPerPixel) {
 }
 
 void WindowManager::SetWorldRect(const Rect& worldCameraRect) {
-    sf::Vector2u size = mWindow->getSize();
+    mWorldScale = worldCameraRect.width / kVirtualWidth;
 
-    if (size.x == 0 || size.y == 0) {
-        throw std::runtime_error("invalid camera window size");
-    }
-
-    mWorldScale = worldCameraRect.width / size.x;
-    mWorldCenter = {worldCameraRect.topLeft.x + worldCameraRect.width / 2.0f,
-                    worldCameraRect.topLeft.y + worldCameraRect.height / 2.0f};
+    mWorldCenter = {
+        worldCameraRect.topLeft.x + worldCameraRect.width / 2.0f,
+        worldCameraRect.topLeft.y + worldCameraRect.height / 2.0f
+    };
 }
 
 float WindowManager::WindowToWorld(float x) const {
     // converts horizontal window coords -> world coords
-    float windowCenterX = mWindow->getSize().x / 2.0f;
-    return (x - windowCenterX) * mWorldScale + mWorldCenter.x;
-
+    return (x - kVirtualWidth / 2.0f) * mWorldScale + mWorldCenter.x;
     // return 0;
 }
 
 float WindowManager::WorldToWindow(float x) const {
     // converts horizontal worldcoords -> window coords
-    float windowCenterX = mWindow->getSize().x / 2.0f;
-    return (x - mWorldCenter.x) / mWorldScale + windowCenterX;
+    return (x - mWorldCenter.x) / mWorldScale + kVirtualWidth / 2.0f;
     // return 0;
 }
 

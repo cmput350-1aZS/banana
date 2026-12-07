@@ -43,10 +43,15 @@ public:
     void DebugDrawRect(const Rect& r, int red, int green, int blue, int alpha = 255);
     void DebugFrameRect(const Rect& r, int red, int green, int blue, int alpha = 255);
 
+    static constexpr float kVirtualWidth = 1024.0f;
+    static constexpr float kVirtualHeight = 768.0f;
+
+    void UpdateViewport();
 private:
     std::shared_ptr<sf::RenderWindow> mWindow;
     Point2D mWorldCenter;
     float mWorldScale = 1.0f;
+    sf::View mView;
 };
 
 }  // namespace ECSEngine

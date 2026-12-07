@@ -7,4 +7,5 @@ const int kMaxBananas = 3;
 // throw and the HUD will read it.
 struct BananaBagComponent {
     int held = 0;
+    bool spaceWasDown = false;
 };
