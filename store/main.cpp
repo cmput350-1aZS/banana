@@ -22,6 +22,8 @@
 #include "CollisionSystem.h"
 #include "ECSEngine.h"
 #include "EntityManager.h"
+#include "FacingComponent.h"
+#include "FacingSystem.h"
 #include "GrabSystem.h"
 #include "GravityComponent.h"
 #include "GravitySystem.h"
@@ -51,7 +53,7 @@ std::string gResourcePath = "../assets/";
         ECSEngine::SpriteComponent, ECSEngine::SpawnComponent, ECSEngine::CameraComponent,     \
         ECSEngine::CameraFollower, ECSEngine::InputComponent, ECSEngine::GravityComponent,     \
         ECSEngine::CameraShake, ECSEngine::ScoreComponent, ECSEngine::RespawnComponent,        \
-        BananaBagComponent, BananaTimerComponent
+        BananaBagComponent, BananaTimerComponent, ECSEngine::FacingComponent
 using Engine = ECSEngine::ECSEngine<COMPONENTS>;
 
 // Reads the dictionary at the start of a level file: "dictionary 1", then one line per letter:
@@ -271,6 +273,25 @@ public:
             // screen y points down
             if (keys[ECSEngine::Key::S] || keys[ECSEngine::Key::Down]) velocity.y += kWalkSpeed;
             if (keys[ECSEngine::Key::W] || keys[ECSEngine::Key::Up]) velocity.y -= kWalkSpeed;
+
+            // Turn to face the way it walks (numbers as in FacingComponent). With no key held
+            // none of the ifs match, so it keeps looking the way it last walked.
+            if (!em.template HasComponent<ECSEngine::FacingComponent>(id)) {
+                continue;
+            }
+            int& facing = em.template GetComponent<ECSEngine::FacingComponent>(id).facing;
+            bool left = velocity.x < 0;
+            bool right = velocity.x > 0;
+            bool up = velocity.y < 0;
+            bool down = velocity.y > 0;
+            if (up && left) facing = 4;
+            else if (up && right) facing = 5;
+            else if (down && left) facing = 6;
+            else if (down && right) facing = 7;
+            else if (left) facing = 1;
+            else if (right) facing = 2;
+            else if (up) facing = 3;
+            else if (down) facing = 0;
         }
 
         return ECSEngine::kContinue;
@@ -295,8 +316,8 @@ int main() {
     // the player is always drawn on top of it.
     LoadPieces(engine, *scene, gResourcePath, "store-furniture.map", 10);
 
-    // The player is a stand-in until the partner's art arrives: the platformer's character picture
-    // (the first 128 x 128 cell of the characters sheet) drawn at 64 x 64. It starts just inside
+    // The player is the monkey: the 80 x 112 box at column 2, row 1 of characters.png (standing,
+    // facing down), drawn at its own 80 x 112 so the pixels stay sharp. It starts just inside
     // the entrance door, in its left half so the whole player is visible without a camera.
     // Location is the top-left corner, in world pixels. Layer 20 puts it above the background
     // (layer 0). MovementComponent holds its velocity and InputComponent makes it listen to the
@@ -305,15 +326,29 @@ int main() {
     ECSEngine::EntityID player = em.CreateEntity("player");
     em.AddComponent(player, ECSEngine::LocationComponent{{940, 256}});
     em.AddComponent(player, ECSEngine::MovementComponent{{0, 0}});
-    ECSEngine::SpriteID playerPicture = engine.GetSpriteManager().RegisterTexture(
-        gResourcePath + "spritesheet-characters-default.png", ECSEngine::Rect{{0, 0}, 128, 128});
-    em.AddComponent(player, ECSEngine::SpriteComponent(playerPicture,
-                                                       ECSEngine::Rect{{0, 0}, 64, 64}, true, 20));
+    // The monkey's 3 walking pictures for each of the 8 directions (see FacingComponent for the
+    // order). Spots 0-3 start at column 1 of the sheet (x = 0), spots 4-7 at column 4 (x = 240);
+    // the 3 pictures sit side by side, 80 apart. Each spot moves one 112-tall row down, starting
+    // again at the top after 4.
+    ECSEngine::FacingComponent playerFacing;
+    for (std::size_t spot = 0; spot < 8; spot++) {
+        int left = spot < 4 ? 0 : 240;
+        int y = static_cast<int>(spot % 4) * 112;
+        for (std::size_t column = 0; column < 3; column++) {
+            int x = left + static_cast<int>(column) * 80;
+            playerFacing.pictures[spot][column] = engine.GetSpriteManager().RegisterTexture(
+                gResourcePath + "characters.png", ECSEngine::Rect{{x, y}, 80, 112});
+        }
+    }
+    em.AddComponent(player, ECSEngine::SpriteComponent(playerFacing.pictures[0][1],
+                                                       ECSEngine::Rect{{0, 0}, 80, 112}, true, 20));
+    em.AddComponent(player, playerFacing);
     em.AddComponent(player, ECSEngine::InputComponent(player));
-    // The player's box covers only the drawn body (about 41 x 50 of the 64 x 64 picture), so it
-    // fits the 64-wide aisles with room to spare. It isn't static, so it can be pushed.
+    // The player's box covers only the monkey's feet (the bottom 28 px of the 80 x 112 picture,
+    // centred), because in a top-down view the head may overlap the shelf behind. 44 wide fits
+    // the 64-wide aisles with room to spare. It isn't static, so it can be pushed.
     ECSEngine::CollisionComponent playerBox;
-    playerBox.collisionBox = ECSEngine::Rect{{10, 16}, 44, 48};
+    playerBox.collisionBox = ECSEngine::Rect{{18, 80}, 44, 28};
     em.AddComponent(player, playerBox);
     em.AddComponent(player, BananaBagComponent{});  // starts empty
 
@@ -360,6 +395,7 @@ int main() {
     auto& systems = scene->GetSystemManager();
     systems.AddSystem(std::make_unique<ECSEngine::KeyboardSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<TopDownInputSystem<COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::FacingSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<GrabSystem<COMPONENTS>>(bananaPicture));
     systems.AddSystem(std::make_unique<BananaRespawnSystem<COMPONENTS>>(bananaSpots, bananaPicture,
                                                                         bananaLayer));
