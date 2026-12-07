@@ -90,8 +90,9 @@ std::unordered_map<std::string, ECSEngine::SpriteID> LoadDictionary(Engine& engi
 //      world, how big each cell is, and how many cells across and down.
 //   3. ROWS lines of COLS letters. '.' means an empty cell.
 // layer is the draw order of every tile from this file: lower layers are drawn first (underneath).
+// solid gives every tile a static collision box the size of the tile, so nothing walks through it.
 void LoadMap(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const std::string& path,
-             const std::string& file, std::uint8_t layer) {
+             const std::string& file, std::uint8_t layer, bool solid) {
     std::ifstream in(path + file);
     if (!in) {
         std::cerr << "cannot open " << path + file << "\n";
@@ -129,6 +130,12 @@ void LoadMap(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const std:
             em.AddComponent(
                 tile, ECSEngine::SpriteComponent(sprites.at(std::string(1, letter)),
                                                  ECSEngine::Rect{{0, 0}, tw, th}, true, layer));
+            if (solid) {
+                ECSEngine::CollisionComponent box;
+                box.staticEntity = 1;
+                box.collisionBox = ECSEngine::Rect{{0, 0}, tw, th};
+                em.AddComponent(tile, box);
+            }
         }
     }
 }
@@ -306,11 +313,12 @@ int main() {
     auto scene = engine.MakeScene();
 
     // The store background is cut into four pieces, one map file each. They don't overlap, and
-    // all go on layer 0, the lowest, so everything added later is drawn on top of them.
-    LoadMap(engine, *scene, gResourcePath, "store.map", 0);         // floor: 31x26 tiles of 64x64
-    LoadMap(engine, *scene, gResourcePath, "store-wall.map", 0);    // wall: one 2048x256 piece
-    LoadMap(engine, *scene, gResourcePath, "store-side.map", 0);    // left and right borders
-    LoadMap(engine, *scene, gResourcePath, "store-bottom.map", 0);  // bottom row and border
+    // all go on layer 0, the lowest, so everything added later is drawn on top of them. Only the
+    // floor is walkable; the wall and borders are solid, so together they fence in the store.
+    LoadMap(engine, *scene, gResourcePath, "store.map", 0, false);       // floor: 31x26 tiles of 64
+    LoadMap(engine, *scene, gResourcePath, "store-wall.map", 0, true);   // wall: one 2048x256 piece
+    LoadMap(engine, *scene, gResourcePath, "store-side.map", 0, true);   // left and right borders
+    LoadMap(engine, *scene, gResourcePath, "store-bottom.map", 0, true); // bottom row and border
 
     // Furniture goes on layer 10: above the background (0) and below the player (20), so for now
     // the player is always drawn on top of it.
