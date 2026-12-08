@@ -28,6 +28,7 @@ public:
     // used by SpriteSystem to keep the player behind hanging signs.
     bool isPlayer = false;
     bool isParallaxSign = false;
+    bool isCollectibleBanana = false;
 };
 
 }  // namespace ECSEngine

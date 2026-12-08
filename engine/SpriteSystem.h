@@ -53,6 +53,7 @@ public:
 
         std::vector<EntityID> backgroundSprites;
         std::vector<EntityID> foregroundSprites;
+        std::vector<EntityID> collectibleBananas;
         std::vector<EntityID> signSprites;
         std::vector<EntityID> screenSprites;
 
@@ -70,10 +71,10 @@ public:
                 // Low layers are fixed background passes, such as the outside scenery and floor.
                 backgroundSprites.push_back(id);
             } else if (spriteComponent.isParallaxSign) {
-                // Hanging signs are a foreground overlay, above shelves and the player.
                 signSprites.push_back(id);
+            } else if (spriteComponent.isCollectibleBanana) {
+                collectibleBananas.push_back(id);
             } else {
-                // Furniture, the player, and bananas share one depth-sorted pass.
                 foregroundSprites.push_back(id);
             }
         }
@@ -236,11 +237,17 @@ public:
             appendSprite(id);
         }
 
+        // draw furniture and player first
         for (EntityID id : foregroundSprites) {
             appendSprite(id);
         }
 
-        // Draw hanging signs after the world sprites so they stay visible above shelves and the player.
+        // draw collectible bananas above furniture
+        for (EntityID id : collectibleBananas) {
+            appendSprite(id);
+        }
+
+        // draw signs above shelves and bananas
         for (EntityID id : signSprites) {
             appendSprite(id);
         }

@@ -401,6 +401,7 @@ std::vector<BananaSpot> LoadBananaSpots(
             true,
             layer
         );
+        banana.isCollectibleBanana = true;
 
         ECSEngine::EntityID spot = em.CreateEntity("banana spot");
         em.AddComponent(spot, ECSEngine::LocationComponent{{x, y}});
@@ -558,7 +559,7 @@ int main() {
             signPicture,
             signRects[i],
             true,
-            10);
+            30);
         signSprite.parallaxFactor = 0.975f; // to make it move nooot that much
         signSprite.isParallaxSign = true;
 
@@ -682,8 +683,8 @@ int main() {
                                   ghostPicture, ECSEngine::Rect{{0, 0}, 32, 32}, false, 251));
         hudSlots.push_back(slot);
     }
-    // Layer 15: above the furniture (10), so bananas on shelves show, and below the player (20).
-    const std::uint8_t bananaLayer = 15;
+    // Layer 20: above the furniture (10), so bananas on shelves show, and below the player (20).
+    const std::uint8_t bananaLayer = 20;
     std::vector<BananaSpot> bananaSpots = LoadBananaSpots(*scene, gResourcePath, "store-bananas.map", bananaPictures, bananaLayer);
     // // foreground entity of shelves being stocked w items
     // ECSEngine::EntityID foreground = em.CreateEntity("foreground");
