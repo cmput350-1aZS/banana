@@ -1,5 +1,8 @@
+
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -16,12 +19,13 @@
 const float kGrabReach = 128;
 
 // When E is pressed, every entity with a BananaBagComponent that isn't full takes the nearest
-// banana within kGrabReach. A banana is an entity whose SpriteComponent shows bananaPicture.
-// Taking it removes that SpriteComponent, so its spot becomes empty.
+// banana within kGrabReach. A banana is an entity whose SpriteComponent shows one of the four
+// banana pictures. Taking it removes that SpriteComponent, so its spot becomes empty.
 template <typename... Components>
 class GrabSystem : public ECSEngine::System<Components...> {
 public:
-    explicit GrabSystem(ECSEngine::SpriteID bananaPicture) : mBananaPicture(bananaPicture) {}
+    explicit GrabSystem(std::array<ECSEngine::SpriteID, 4> bananaPictures)
+        : mBananaPictures(bananaPictures) {}
 
     const std::string& GetName() const override {
         static const std::string name("GrabSystem");
@@ -65,15 +69,23 @@ public:
                 auto oid = other.GetID();
                 if (!em.IsValid(oid) ||
                     !em.template HasComponent<ECSEngine::SpriteComponent>(oid) ||
-                    !em.template HasComponent<ECSEngine::LocationComponent>(oid) ||
-                    em.template GetComponent<ECSEngine::SpriteComponent>(oid).textureID !=
-                        mBananaPicture) {
+                    !em.template HasComponent<ECSEngine::LocationComponent>(oid)) {
                     continue;
                 }
+
+                const auto& sprite =
+                    em.template GetComponent<ECSEngine::SpriteComponent>(oid);
+
+                // Check whether this sprite is one of the four collectible banana pictures.
+                if (std::find(mBananaPictures.begin(), mBananaPictures.end(),
+                              sprite.textureID) == mBananaPictures.end()) {
+                    continue;
+                }
+
                 // A banana is 48 x 48, so its centre is 24 in from its top-left corner.
                 const auto& b = em.template GetComponent<ECSEngine::LocationComponent>(oid).loc;
-                float dx = b.x + 24 - x;
-                float dy = b.y + 24 - y;
+                float dx = b.x + sprite.bounds.width / 2.0f - x;
+                float dy = b.y + sprite.bounds.height / 2.0f - y;
                 float distance2 = dx * dx + dy * dy;
                 if (distance2 <= nearestDistance2) {
                     nearest = oid;
@@ -98,6 +110,6 @@ public:
     }
 
 private:
-    ECSEngine::SpriteID mBananaPicture;
+    std::array<ECSEngine::SpriteID, 4> mBananaPictures;
     bool mEWasDown = false;
 };
