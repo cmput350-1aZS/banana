@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EntityManager.h"
+#include "ShaderManager.h"
 #include "SystemManager.h"
 #include "WindowManager.h"
 
@@ -32,7 +33,7 @@ public:
     virtual EntityManager<Components...>& GetEntityManager() = 0;
     virtual WindowManager& GetWindowManager() = 0;
     virtual SystemManager<Components...>& GetSystemManager() = 0;
-
+    virtual ShaderManager& GetShaderManager() = 0;
     /**
      * @brief Runs every system of this scene once.
      *
@@ -56,6 +57,7 @@ public:
     EntityManager<Components...>& GetEntityManager() override { return mEntityManager; }
     WindowManager& GetWindowManager() override { return mWindowManager; }
     SystemManager<Components...>& GetSystemManager() override { return mSystemManager; }
+    ShaderManager& GetShaderManager() override { return mShaderManager; }
     [[nodiscard]] tSceneReturn DoOneFrame(EngineView<Components...>* engine) override {
         if (!mSystemManager.Run(engine, this)) return kSceneDone;
         return kSceneContinue;
@@ -69,6 +71,7 @@ private:
     ECSScene(WindowManager& windowManager) : mWindowManager(windowManager.GetWindow()) {}
     EntityManager<Components...> mEntityManager;
     SystemManager<Components...> mSystemManager;
+    ShaderManager mShaderManager;
     WindowManager mWindowManager;
 };
 

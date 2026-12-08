@@ -14,7 +14,8 @@ SpriteManager::SpriteManager() {
     mRowMaxY = 0;
     mColMinX = 0;
 
-    if (!mTexture.resize({2048, 2048})) {
+    // 4096 because 2048 filled up once the shopper pictures and the window/signs were all loaded.
+    if (!mTexture.resize({4096, 4096})) {
         throw std::runtime_error("Could not create the sprite atlas");
     }
 }

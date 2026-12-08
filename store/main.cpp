@@ -2,6 +2,8 @@
 // store is 2048x2016 but the window is 1024x768, so only the top-left part is visible until a
 // camera is added. The camera comes later.
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -15,16 +17,16 @@
 
 // These structs must be declared before the system headers below, which name them directly
 #include "BananaBagComponent.h"
-#include "BananaRespawnSystem.h"
-#include "BananaTimerComponent.h"
 #include "BananaProjectileComponent.h"
-#include "BananaThrowSystem.h"
 #include "BananaProjectileSystem.h"
-
+#include "BananaRespawnSystem.h"
+#include "BananaThrowSystem.h"
+#include "BananaTimerComponent.h"
 #include "CameraSystem.h"
 #include "CollisionComponent.h"
 #include "CollisionLateSystem.h"
 #include "CollisionSystem.h"
+#include "EmployeeComponent.h"
 #include "ECSEngine.h"
 #include "EntityManager.h"
 #include "FacingComponent.h"
@@ -40,16 +42,20 @@
 #include "MathUtil.h"
 #include "MovementComponent.h"
 #include "MovementSystem.h"
+#include "NavGrid.h"
 #include "PauseSystem.h"
 #include "RespawnComponent.h"
 #include "ScoreComponent.h"
 #include "ScoreSystem.h"
+#include "ShopperComponent.h"
+#include "ShopperSpawnSystem.h"
+#include "WalkSystem.h"
+#include "WalkerComponent.h"
 #include "SpawnComponent.h"
 #include "SpawnSystem.h"
 #include "SpriteComponent.h"
 #include "SpriteManager.h"
 #include "SpriteSystem.h"
-
 #include <SFML/Graphics/Image.hpp>
 
 // Where the PNGs and map files are, relative to the folder the program runs from (build/store).
@@ -61,7 +67,8 @@ std::string gResourcePath = "../../assets/";
         ECSEngine::SpriteComponent, ECSEngine::SpawnComponent, ECSEngine::CameraComponent,     \
         ECSEngine::CameraFollower, ECSEngine::InputComponent, ECSEngine::GravityComponent,     \
         ECSEngine::CameraShake, ECSEngine::ScoreComponent, ECSEngine::RespawnComponent,        \
-        BananaBagComponent, BananaTimerComponent, ECSEngine::FacingComponent, ECSEngine::BananaProjectileComponent
+        BananaBagComponent, BananaTimerComponent, ECSEngine::FacingComponent,                  \
+        ECSEngine::BananaProjectileComponent, ShopperComponent, WalkerComponent, EmployeeComponent
 using Engine = ECSEngine::ECSEngine<COMPONENTS>;
 
 // Reads the dictionary at the start of a level file: "dictionary 1", then one line per letter:
@@ -193,11 +200,8 @@ void LoadPieces(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const s
     }
 }
 // loads pink rectangles from an image and turns them into static collision boxes
-void LoadCollisionImage(Engine& engine,
-                       ECSEngine::SceneView<COMPONENTS>& scene,
-                       const std::string& path,
-                       const std::string& file) {
-
+void LoadCollisionImage(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene,
+                        const std::string& path, const std::string& file) {
     sf::Image image;
 
     if (!image.loadFromFile(path + file)) {
@@ -215,11 +219,7 @@ void LoadCollisionImage(Engine& engine,
     auto isPink = [&](unsigned int x, unsigned int y) {
         sf::Color color = image.getPixel({x, y});
 
-        return color.a > 200 &&
-               color.r > 120 &&
-               color.g < 100 &&
-               color.b > 40 &&
-               color.b < 150;
+        return color.a > 200 && color.r > 120 && color.g < 100 && color.b > 40 && color.b < 150;
     };
 
     auto& em = scene.GetEntityManager();
@@ -228,7 +228,6 @@ void LoadCollisionImage(Engine& engine,
     // find each separate pink rectangle
     for (unsigned int y = 0; y < height; y++) {
         for (unsigned int x = 0; x < width; x++) {
-
             std::size_t startIndex = y * width + x;
 
             if (visited[startIndex] || !isPink(x, y)) {
@@ -261,8 +260,7 @@ void LoadCollisionImage(Engine& engine,
                     int nx = static_cast<int>(px) + dx[i];
                     int ny = static_cast<int>(py) + dy[i];
 
-                    if (nx < 0 || ny < 0 ||
-                        nx >= static_cast<int>(width) ||
+                    if (nx < 0 || ny < 0 || nx >= static_cast<int>(width) ||
                         ny >= static_cast<int>(height)) {
                         continue;
                     }
@@ -293,24 +291,78 @@ void LoadCollisionImage(Engine& engine,
             }
 
             // create an invisible static collision entity
-            ECSEngine::EntityID obstacle =
-                em.CreateEntity("furniture collision");
+            ECSEngine::EntityID obstacle = em.CreateEntity("furniture collision");
 
-            em.AddComponent(
-                obstacle,
-                ECSEngine::LocationComponent{{rectX, rectY}}
-            );
+            em.AddComponent(obstacle, ECSEngine::LocationComponent{{rectX, rectY}});
 
             ECSEngine::CollisionComponent box;
             box.staticEntity = 1;
-            box.collisionBox =
-                ECSEngine::Rect{{0, 0}, rectWidth, rectHeight};
+            box.collisionBox = ECSEngine::Rect{{0, 0}, rectWidth, rectHeight};
 
             em.AddComponent(obstacle, box);
             loadedCount++;
         }
     }
 };
+
+// Builds the NPC route-finding grid once, after the walls and collision rectangles are loaded.
+// For now every square starts open; marking the squares under static collision boxes comes next.
+NavGrid BuildNavGrid(ECSEngine::SceneView<COMPONENTS>& scene) {
+    NavGrid grid;
+    grid.blocked.assign(grid.cols * grid.rows, false);
+
+    auto& em = scene.GetEntityManager();
+    for (auto& e : em) {
+        auto id = e.GetID();
+        // Only static boxes (walls, shelves) block squares; moving things like the player don't.
+        if (!em.IsValid(id) || !em.HasComponent<ECSEngine::LocationComponent>(id) ||
+            !em.HasComponent<ECSEngine::CollisionComponent>(id) ||
+            !em.GetComponent<ECSEngine::CollisionComponent>(id).staticEntity) {
+            continue;
+        }
+        // The box's edges in world pixels. right and bottom are the last pixels inside the box.
+        const auto& loc = em.GetComponent<ECSEngine::LocationComponent>(id).loc;
+        const auto& box = em.GetComponent<ECSEngine::CollisionComponent>(id).collisionBox;
+        float left = loc.x + box.topLeft.x;
+        float top = loc.y + box.topLeft.y;
+        float right = left + box.width - 1;
+        float bottom = top + box.height - 1;
+
+        // Which columns and rows those edges are on. std::floor, not a cast, so a pixel left of
+        // the floor (-0.5 squares) becomes column -1 instead of column 0.
+        int firstCol = static_cast<int>(std::floor((left - grid.originX) / grid.tile));
+        int lastCol = static_cast<int>(std::floor((right - grid.originX) / grid.tile));
+        int firstRow = static_cast<int>(std::floor((top - grid.originY) / grid.tile));
+        int lastRow = static_cast<int>(std::floor((bottom - grid.originY) / grid.tile));
+
+        for (int row = firstRow; row <= lastRow; row++) {
+            for (int col = firstCol; col <= lastCol; col++) {
+                // Wall boxes lie outside the floor, so skip squares that aren't on the board.
+                if (col >= 0 && col < grid.cols && row >= 0 && row < grid.rows) {
+                    grid.blocked[row * grid.cols + col] = true;
+                }
+            }
+        }
+    }
+
+    // List the open squares once, so shoppers can pick a random goal from them.
+    for (int i = 0; i < grid.cols * grid.rows; i++) {
+        if (!grid.blocked[i]) {
+            grid.open.push_back(i);
+        }
+    }
+    std::cout << grid.open.size() << " open squares\n";
+
+    // Print the grid once so it can be checked against the store: # blocked, . open.
+    for (int row = 0; row < grid.rows; row++) {
+        for (int col = 0; col < grid.cols; col++) {
+            std::cout << (grid.blocked[row * grid.cols + col] ? '#' : '.');
+        }
+        std::cout << '\n';
+    }
+
+    return grid;
+}
 
 // How many spots start with a banana besides spots 1 and 4, which always do.
 const std::size_t kRandomStartBananas = 5;
@@ -383,18 +435,20 @@ std::vector<BananaSpot> LoadBananaSpots(
 
         std::size_t spriteIndex = static_cast<std::size_t>(spotTypes[i]);
 
+        // Each picture is cut 1 px bigger on every side than its banana, so the outline shader has
+        // see-through pixels to draw on; the -1 offset below keeps the banana itself on (x, y).
         const std::array<ECSEngine::Rect, 4> bananaBounds = {
-            ECSEngine::Rect{{0, 0}, 52, 44},
-            ECSEngine::Rect{{0, 0}, 44, 44},
-            ECSEngine::Rect{{0, 0}, 64, 56},
-            ECSEngine::Rect{{0, 0}, 44, 28}
+            ECSEngine::Rect{{0, 0}, 54, 46},
+            ECSEngine::Rect{{0, 0}, 46, 46},
+            ECSEngine::Rect{{0, 0}, 66, 58},
+            ECSEngine::Rect{{0, 0}, 46, 30}
         };
         float yOffset = spotTypes[i] == BananaType::SHELF ? -1.0f : 0.0f;
 
         ECSEngine::SpriteComponent banana(
             bananaPictures[spriteIndex],
             ECSEngine::Rect{
-                {0.0f, yOffset},
+                {-1.0f, yOffset - 1.0f},
                 bananaBounds[spriteIndex].width,
                 bananaBounds[spriteIndex].height
             },
@@ -478,14 +532,22 @@ public:
             bool right = velocity.x > 0;
             bool up = velocity.y < 0;
             bool down = velocity.y > 0;
-            if (up && left) facing = 4;
-            else if (up && right) facing = 5;
-            else if (down && left) facing = 6;
-            else if (down && right) facing = 7;
-            else if (left) facing = 1;
-            else if (right) facing = 2;
-            else if (up) facing = 3;
-            else if (down) facing = 0;
+            if (up && left)
+                facing = 4;
+            else if (up && right)
+                facing = 5;
+            else if (down && left)
+                facing = 6;
+            else if (down && right)
+                facing = 7;
+            else if (left)
+                facing = 1;
+            else if (right)
+                facing = 2;
+            else if (up)
+                facing = 3;
+            else if (down)
+                facing = 0;
         }
 
         return ECSEngine::kContinue;
@@ -521,6 +583,14 @@ int main() {
     windowSprite.parallaxFactor = 0.2f;
 
     em.AddComponent(windowBackground, windowSprite);
+
+    scene->GetShaderManager().RegisterShader(gResourcePath + "angry.frag", "angry");
+    scene->GetShaderManager().RegisterShader(gResourcePath + "outline.frag", "outline");
+    // The outline shader looks one atlas pixel away. The atlas never changes size, so set it once.
+    sf::Vector2u atlasSize = engine.GetSpriteManager().GetTexture().getSize();
+    scene->GetShaderManager().GetShader("outline")->setUniform(
+        "texel",
+        sf::Vector2f(1.f / static_cast<float>(atlasSize.x), 1.f / static_cast<float>(atlasSize.y)));
 
     // The store background is cut into four pieces, one map file each. They don't overlap, and
     // all go on layer 1, the second lowest, so everything added later is drawn on top of them. Only the
@@ -567,6 +637,7 @@ int main() {
     }
 
     LoadCollisionImage(engine, *scene, gResourcePath, "store-collision.png");
+    NavGrid grid = BuildNavGrid(*scene);
     // The player is the monkey: the 80 x 112 box at column 2, row 1 of characters.png (standing,
     // facing down), drawn at its own 80 x 112 so the pixels stay sharp. It starts just inside
     // the entrance door, in its left half so the whole player is visible without a camera.
@@ -606,7 +677,54 @@ int main() {
     playerBox.collisionBox = ECSEngine::Rect{{-22, 24}, 44, 28};
     em.AddComponent(player, playerBox);
     em.AddComponent(player, BananaBagComponent{});  // starts empty
-    
+
+    // The 4 people looks: red, yellow and purple hair (shoppers) and blue hair (employees), whose
+    // blocks start at these x values in characters.png. They are cut once here so the sprite
+    // sheet is finished before the game starts. Each look holds 3 walking pictures, 80 apart, for
+    // each of its 4 rows (down, left, right, up), which are FacingComponent's spots 0-3. People
+    // have no diagonal pictures and never walk diagonally, so spots 4-7 just reuse left (up-left,
+    // down-left) and right.
+    std::array<ECSEngine::FacingComponent, 4> personLooks;
+    const int lookX[4] = {752, 1008, 1260, 496};
+    for (std::size_t look = 0; look < 4; look++) {
+        for (std::size_t spot = 0; spot < 4; spot++) {
+            int y = static_cast<int>(spot) * 112;
+            for (std::size_t column = 0; column < 3; column++) {
+                int x = lookX[look] + static_cast<int>(column) * 80;
+                personLooks[look].pictures[spot][column] =
+                    engine.GetSpriteManager().RegisterTexture(gResourcePath + "characters.png",
+                                                              ECSEngine::Rect{{x, y}, 80, 112});
+            }
+        }
+        personLooks[look].pictures[4] = personLooks[look].pictures[1];  // up-left: left
+        personLooks[look].pictures[5] = personLooks[look].pictures[2];  // up-right: right
+        personLooks[look].pictures[6] = personLooks[look].pictures[1];  // down-left: left
+        personLooks[look].pictures[7] = personLooks[look].pictures[2];  // down-right: right
+    }
+    std::array<ECSEngine::FacingComponent, 3> shopperLooks{personLooks[0], personLooks[1],
+                                                           personLooks[2]};
+    const ECSEngine::FacingComponent& employeeLook = personLooks[3];
+
+    // The 4 employees, already in the store, one per quarter: top-left, top-right, bottom-left,
+    // bottom-right, as (column, row) squares. Their feet go in the middle of the square, so the
+    // location (the middle of the picture) is kFeetBelow higher. Like shoppers they have no
+    // CollisionComponent and wander random routes; their facing starts down, standing.
+    const int employeeSquares[4][2] = {{5, 6}, {24, 9}, {8, 20}, {24, 22}};
+    for (const auto& square : employeeSquares) {
+        int position = square[1] * grid.cols + square[0];
+        ECSEngine::EntityID employee = em.CreateEntity("employee");
+        em.AddComponent(employee, ECSEngine::LocationComponent{
+                                      {grid.MiddleX(position), grid.MiddleY(position) - kFeetBelow}});
+        em.AddComponent(employee, ECSEngine::MovementComponent{{0, 0}});
+        em.AddComponent(employee, ECSEngine::SpriteComponent(employeeLook.pictures[0][1],
+                                                             ECSEngine::Rect{{-40, -56}, 80, 112},
+                                                             true, 10));
+        em.AddComponent(employee, employeeLook);
+        WalkerComponent walker;
+        walker.speed = kEmployeeSpeed;
+        em.AddComponent(employee, walker);
+        em.AddComponent(employee, EmployeeComponent{});
+    }
 
     // create camera entity
     ECSEngine::EntityID cameraEntity = em.CreateEntity("camera");
@@ -636,19 +754,19 @@ int main() {
     std::array<ECSEngine::SpriteID, 4> bananaPictures = {
         engine.GetSpriteManager().RegisterTexture(
             gResourcePath + "CollectibleBananas.png",
-            ECSEngine::Rect{{108, 324}, 52, 44}),
+            ECSEngine::Rect{{107, 323}, 54, 46}),
 
         engine.GetSpriteManager().RegisterTexture(
             gResourcePath + "CollectibleBananas.png",
-            ECSEngine::Rect{{168, 304}, 44, 44}),
+            ECSEngine::Rect{{167, 303}, 46, 46}),
 
         engine.GetSpriteManager().RegisterTexture(
             gResourcePath + "CollectibleBananas.png",
-            ECSEngine::Rect{{224, 292}, 64, 56}),
+            ECSEngine::Rect{{223, 291}, 66, 58}),
 
         engine.GetSpriteManager().RegisterTexture(
             gResourcePath + "CollectibleBananas.png",
-            ECSEngine::Rect{{292, 300}, 44, 28})
+            ECSEngine::Rect{{291, 299}, 46, 30})
     };
 
     // Keep the first banana ID for systems that still use a single banana picture.
@@ -661,11 +779,13 @@ int main() {
     ECSEngine::SpriteID panelPicture = engine.GetSpriteManager().RegisterTexture(
         gResourcePath + "hud-panel.png", ECSEngine::Rect{{0, 0}, 136, 100});
     // banana.png again, under its own ID: GrabSystem treats anything showing bananaPicture as a
-    // banana to grab, so the HUD's full slots must use a different ID.
+    // banana to grab, so the HUD's full slots must use a different ID. The HUD needs no outline,
+    // so it takes only the 48 x 48 banana inside the border.
     ECSEngine::SpriteID hudBananaPicture = engine.GetSpriteManager().RegisterTexture(
-        gResourcePath + "banana.png", ECSEngine::Rect{{0, 0}, 48, 48});
+        gResourcePath + "banana.png", ECSEngine::Rect{{2, 2}, 48, 48});
     ECSEngine::SpriteID thrownBananaPicture = engine.GetSpriteManager().RegisterTexture(
-    gResourcePath + "banana.png", ECSEngine::Rect{{0, 0}, 48, 48});
+        gResourcePath + "banana.png", ECSEngine::Rect{{2, 2}, 48, 48});
+
     // The HUD panel: stuck to the screen (worldSpace false) with its top-left corner at window
     // pixel (8, 6). Layer 250 draws it above the whole store; the banana slots go on 251, above it.
     ECSEngine::EntityID hudPanel = em.CreateEntity("hud panel");
@@ -705,8 +825,7 @@ int main() {
     systems.AddSystem(std::make_unique<ECSEngine::FacingSystem<COMPONENTS>>());
 
     // throw bananas in the direction the player is facing
-    systems.AddSystem(
-        std::make_unique<BananaThrowSystem<COMPONENTS>>(thrownBananaPicture));
+    systems.AddSystem(std::make_unique<BananaThrowSystem<COMPONENTS>>(thrownBananaPicture));
 
     systems.AddSystem(std::make_unique<GrabSystem<COMPONENTS>>(bananaPictures));
     systems.AddSystem(
@@ -715,6 +834,11 @@ int main() {
         std::make_unique<HudSystem<COMPONENTS>>(hudSlots, hudBananaPicture, ghostPicture));
     systems.AddSystem(std::make_unique<PauseSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<COMPONENTS>>());
+    // Shoppers come in at the door (layer 10, like the player). They get no CollisionComponent:
+    // they only walk routes over open squares, so they never need pushing out of a shelf.
+    systems.AddSystem(std::make_unique<ShopperSpawnSystem<COMPONENTS>>(shopperLooks, 10));
+    // Sets every walker's velocity (shoppers and employees), so it runs before MovementSystem.
+    systems.AddSystem(std::make_unique<WalkSystem<COMPONENTS>>(grid));
     systems.AddSystem(std::make_unique<ECSEngine::MovementSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::CollisionSystem<COMPONENTS>>());
 

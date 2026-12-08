@@ -18,9 +18,11 @@
 // 120, so this must stay above that.
 const float kGrabReach = 128;
 
-// When E is pressed, every entity with a BananaBagComponent that isn't full takes the nearest
-// banana within kGrabReach. A banana is an entity whose SpriteComponent shows one of the four
-// banana pictures. Taking it removes that SpriteComponent, so its spot becomes empty.
+// Every frame, for each entity with a BananaBagComponent that isn't full, finds the nearest
+// banana within kGrabReach. If E was just pressed it takes that banana; otherwise the banana
+// gets an outline (shader "outline") to show a grab would work. A banana is an entity whose
+// SpriteComponent shows one of the four banana pictures. Taking it removes that
+// SpriteComponent, so its spot becomes empty.
 template <typename... Components>
 class GrabSystem : public ECSEngine::System<Components...> {
 public:
@@ -38,11 +40,23 @@ public:
         bool eIsDown = engine->GetKeys()[ECSEngine::Key::E];
         bool pressed = eIsDown && !mEWasDown;
         mEWasDown = eIsDown;
-        if (!pressed) {
-            return ECSEngine::kContinue;
-        }
 
         auto& em = scene->GetEntityManager();
+        auto isBanana = [&](ECSEngine::EntityID oid) {
+            return em.IsValid(oid) && em.template HasComponent<ECSEngine::SpriteComponent>(oid) &&
+                   em.template HasComponent<ECSEngine::LocationComponent>(oid) &&
+                   std::find(mBananaPictures.begin(), mBananaPictures.end(),
+                             em.template GetComponent<ECSEngine::SpriteComponent>(oid)
+                                 .textureID) != mBananaPictures.end();
+        };
+
+        // Every banana loses its outline; the one in reach gets it back below.
+        for (auto& other : em) {
+            if (isBanana(other.GetID())) {
+                em.template GetComponent<ECSEngine::SpriteComponent>(other.GetID()).shaderName = "";
+            }
+        }
+
         // The spots emptied this frame. Their timers are made after the loop, because making an
         // entity while looping over the entities can break the loop.
         std::vector<ECSEngine::EntityID> emptied;
@@ -67,22 +81,14 @@ public:
             float nearestDistance2 = kGrabReach * kGrabReach;
             for (auto& other : em) {
                 auto oid = other.GetID();
-                if (!em.IsValid(oid) ||
-                    !em.template HasComponent<ECSEngine::SpriteComponent>(oid) ||
-                    !em.template HasComponent<ECSEngine::LocationComponent>(oid)) {
+                if (!isBanana(oid)) {
                     continue;
                 }
 
                 const auto& sprite =
                     em.template GetComponent<ECSEngine::SpriteComponent>(oid);
 
-                // Check whether this sprite is one of the four collectible banana pictures.
-                if (std::find(mBananaPictures.begin(), mBananaPictures.end(),
-                              sprite.textureID) == mBananaPictures.end()) {
-                    continue;
-                }
-
-                // A banana is 48 x 48, so its centre is 24 in from its top-left corner.
+                // A banana's centre is half its picture's width and height in from its top-left.
                 const auto& b = em.template GetComponent<ECSEngine::LocationComponent>(oid).loc;
                 float dx = b.x + sprite.bounds.width / 2.0f - x;
                 float dy = b.y + sprite.bounds.height / 2.0f - y;
@@ -93,10 +99,13 @@ public:
                 }
             }
 
-            if (nearest != id) {
+            if (nearest != id && pressed) {
                 em.template RemoveComponent<ECSEngine::SpriteComponent>(nearest);
                 bag.held++;
                 emptied.push_back(nearest);
+            } else if (nearest != id) {
+                auto& sprite = em.template GetComponent<ECSEngine::SpriteComponent>(nearest);
+                sprite.shaderName = "outline";
             }
         }
 

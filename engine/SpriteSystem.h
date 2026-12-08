@@ -18,7 +18,9 @@
 #include "SpriteManager.h"
 #include "SystemManager.h"
 #include "WindowManager.h"
+#include <SFML/Graphics/RenderStates.hpp>
 #include <SFML/Graphics/RenderWindow.hpp>
+#include <SFML/Graphics/Shader.hpp>
 #include <SFML/Graphics/Sprite.hpp>
 #include <SFML/Graphics/Texture.hpp>
 #include <SFML/Graphics/VertexArray.hpp>
@@ -121,6 +123,7 @@ public:
         window->clear();
 
         sf::VertexArray vertices(sf::PrimitiveType::Triangles);  // an empty list of corners
+        std::string batchShader;  // the shader name the waiting corners asked for, "" for none
 
         auto appendSprite = [&](EntityID id) {
             const auto& spriteComponent = entities.template GetComponent<SpriteComponent>(id);
@@ -209,6 +212,14 @@ public:
             float sheetTop = sourceRect.position.y;
             float sheetBottom = sourceRect.position.y + sourceRect.size.y;
 
+            // One draw call can use only one shader. So when this sprite asks for a different
+            // one, draw what is waiting first. Drawing in order keeps the layers right.
+            if (spriteComponent.shaderName != batchShader) {
+                DrawBatch(*window, vertices, spriteManager.GetTexture(),
+                          scene->GetShaderManager().GetShader(batchShader));
+                batchShader = spriteComponent.shaderName;
+            }
+
             sf::Vertex topLeft;
             topLeft.position = topLeftPosition;
             topLeft.texCoords = {sheetLeft, sheetTop};
@@ -256,7 +267,9 @@ public:
             appendSprite(id);
         }
 
-        window->draw(vertices, &spriteManager.GetTexture());
+        // Whatever is still waiting after the last sprite.
+        DrawBatch(*window, vertices, spriteManager.GetTexture(),
+                  scene->GetShaderManager().GetShader(batchShader));
 
         return kContinue;
     }
@@ -264,6 +277,22 @@ public:
 private:
     bool mHasReferenceCamera = false;
     Point2D mReferenceCamera{0.0f, 0.0f};
+
+    // Draws the waiting corners using the sprite sheet and the shader (nullptr means no shader),
+    // then empties the list. Every sprite shader must name its texture "picture".
+    static void DrawBatch(sf::RenderWindow& window, sf::VertexArray& vertices,
+                          const sf::Texture& sheet, sf::Shader* shader) {
+        sf::RenderStates states;
+        states.texture = &sheet;
+
+        if (shader != nullptr) {
+            shader->setUniform("picture", sf::Shader::CurrentTexture);
+            states.shader = shader;
+        }
+
+        window.draw(vertices, states);
+        vertices.clear();
+    }
 };
 
 }  // namespace ECSEngine
