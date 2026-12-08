@@ -498,18 +498,73 @@ int main() {
     // with an error if no sound has that name.
     engine.GetSoundManager().RegisterSound(gResourcePath + "footstep_grass_003.ogg", "land");
     auto scene = engine.MakeScene();
+    auto& em = scene->GetEntityManager();
+
+    // the outside scenery is drawn behind the store
+    ECSEngine::SpriteID windowPicture =
+        engine.GetSpriteManager().RegisterTexture(
+            gResourcePath + "Window.png",
+            ECSEngine::Rect{{0, 0}, 2048, 256});
+
+    ECSEngine::EntityID windowBackground =
+        em.CreateEntity("window background");
+
+    em.AddComponent(windowBackground, ECSEngine::LocationComponent{{0, 0}});
+
+    ECSEngine::SpriteComponent windowSprite(
+        windowPicture,
+        ECSEngine::Rect{{0, 0}, 2048, 256},
+        true,
+        0);
+
+    windowSprite.parallaxFactor = 0.2f;
+
+    em.AddComponent(windowBackground, windowSprite);
 
     // The store background is cut into four pieces, one map file each. They don't overlap, and
-    // all go on layer 0, the lowest, so everything added later is drawn on top of them. Only the
+    // all go on layer 1, the second lowest, so everything added later is drawn on top of them. Only the
     // floor is walkable; the wall and borders are solid, so together they fence in the store.
-    LoadMap(engine, *scene, gResourcePath, "store.map", 0, false);       // floor: 31x26 tiles of 64
-    LoadMap(engine, *scene, gResourcePath, "store-wall.map", 0, true);   // wall: one 2048x256 piece
-    LoadMap(engine, *scene, gResourcePath, "store-side.map", 0, true);   // left and right borders
-    LoadMap(engine, *scene, gResourcePath, "store-bottom.map", 0, true); // bottom row and border
+    LoadMap(engine, *scene, gResourcePath, "store.map", 1, false);       // floor: 31x26 tiles of 64
+    LoadMap(engine, *scene, gResourcePath, "store-wall.map", 1, true);   // wall: one 2048x256 piece
+    LoadMap(engine, *scene, gResourcePath, "store-side.map", 1, true);   // left and right borders
+    LoadMap(engine, *scene, gResourcePath, "store-bottom.map", 1, true); // bottom row and border
 
     // Furniture goes on layer 10: above the background (0) and below the player (20), so for now
     // the player is always drawn on top of it.
+    // SpriteSystem now depth-sorts foreground sprites by their bottom Y-coordinate across layers.
     LoadPieces(engine, *scene, gResourcePath, "store-furniture.map", 10);
+
+    // The hanging signs are separate sprites so each one can depth-sort against the shelves.
+    // Their source rectangles also define their positions in the original 2048x2048 image.
+    const std::array<ECSEngine::Rect, 6> signRects = {
+        ECSEngine::Rect{{1204, 720}, 164, 84},
+        ECSEngine::Rect{{1204, 976}, 164, 84},
+        ECSEngine::Rect{{1200, 1232}, 164, 84},
+        ECSEngine::Rect{{688, 1488}, 164, 84},
+        ECSEngine::Rect{{688, 1744}, 164, 84},
+        ECSEngine::Rect{{112, 1816}, 164, 84}
+    };
+
+    for (std::size_t i = 0; i < signRects.size(); i++) {
+        ECSEngine::SpriteID signPicture =
+            engine.GetSpriteManager().RegisterTexture(
+                gResourcePath + "Grocery Store Signs.png",
+                signRects[i]);
+
+        ECSEngine::EntityID sign = em.CreateEntity("hanging sign");
+        em.AddComponent(sign, ECSEngine::LocationComponent{{0, 0}});
+
+        ECSEngine::SpriteComponent signSprite(
+            signPicture,
+            signRects[i],
+            true,
+            10);
+        signSprite.parallaxFactor = 0.975f; // to make it move nooot that much
+        signSprite.isParallaxSign = true;
+
+        em.AddComponent(sign, signSprite);
+    }
+
     LoadCollisionImage(engine, *scene, gResourcePath, "store-collision.png");
     // The player is the monkey: the 80 x 112 box at column 2, row 1 of characters.png (standing,
     // facing down), drawn at its own 80 x 112 so the pixels stay sharp. It starts just inside
@@ -517,7 +572,6 @@ int main() {
     // Location is the top-left corner, in world pixels. Layer 20 puts it above the background
     // (layer 0). MovementComponent holds its velocity and InputComponent makes it listen to the
     // keyboard.
-    auto& em = scene->GetEntityManager();
     ECSEngine::EntityID player = em.CreateEntity("player");
     em.AddComponent(player, ECSEngine::LocationComponent{{940, 256}});
     em.AddComponent(player, ECSEngine::MovementComponent{{0, 0}});
@@ -535,8 +589,13 @@ int main() {
                 gResourcePath + "characters.png", ECSEngine::Rect{{x, y}, 80, 112});
         }
     }
-    em.AddComponent(player, ECSEngine::SpriteComponent(playerFacing.pictures[0][1],
-                                                       ECSEngine::Rect{{-40, -56}, 80, 112}, true, 10));
+    ECSEngine::SpriteComponent playerSprite(
+        playerFacing.pictures[0][1],
+        ECSEngine::Rect{{-40, -56}, 80, 112},
+        true,
+        10);
+    playerSprite.isPlayer = true;
+    em.AddComponent(player, playerSprite);
     em.AddComponent(player, playerFacing);
     em.AddComponent(player, ECSEngine::InputComponent(player));
     // The player's box covers only the monkey's feet (the bottom 28 px of the 80 x 112 picture,

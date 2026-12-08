@@ -44,7 +44,17 @@ public:
             return kContinue;
         }
 
-        std::array<std::vector<EntityID>, 256> boxes;
+        // Remember the camera position on the first frame so parallax starts from the
+        // sprites' authored world positions instead of relying on a hardcoded camera value.
+        if (!mHasReferenceCamera) {
+            mReferenceCamera = windowManager.GetWorldCenter();
+            mHasReferenceCamera = true;
+        }
+
+        std::vector<EntityID> backgroundSprites;
+        std::vector<EntityID> foregroundSprites;
+        std::vector<EntityID> signSprites;
+        std::vector<EntityID> screenSprites;
 
         for (const Entity& entity : entities) {
             EntityID id = entity.GetID();
@@ -54,156 +64,199 @@ public:
 
             const auto& spriteComponent = entities.template GetComponent<SpriteComponent>(id);
 
-            boxes[spriteComponent.layer].push_back(id);
+            if (!spriteComponent.worldSpace) {
+                screenSprites.push_back(id);
+            } else if (spriteComponent.layer < 10) {
+                // Low layers are fixed background passes, such as the outside scenery and floor.
+                backgroundSprites.push_back(id);
+            } else if (spriteComponent.isParallaxSign) {
+                // Hanging signs are a foreground overlay, above shelves and the player.
+                signSprites.push_back(id);
+            } else {
+                // Furniture, the player, and bananas share one depth-sorted pass.
+                foregroundSprites.push_back(id);
+            }
         }
-        // sort sprites from back to front
-        for (auto& box : boxes) {
-            std::stable_sort(box.begin(), box.end(),
-                [&entities](EntityID a, EntityID b) {
-                    const auto& spriteA =
-                        entities.template GetComponent<SpriteComponent>(a);
-                    const auto& spriteB =
-                        entities.template GetComponent<SpriteComponent>(b);
 
-                    // screen-space sprites keep their original order
-                    if (!spriteA.worldSpace || !spriteB.worldSpace) {
-                        return false;
-                    }
+        // Keep background layers in their authored order.
+        std::stable_sort(backgroundSprites.begin(), backgroundSprites.end(),
+            [&entities](EntityID a, EntityID b) {
+                return entities.template GetComponent<SpriteComponent>(a).layer <
+                       entities.template GetComponent<SpriteComponent>(b).layer;
+            });
 
-                    float depthA = 0.0f;
-                    float depthB = 0.0f;
+        auto depthOf = [&entities](EntityID id) {
+            const auto& sprite = entities.template GetComponent<SpriteComponent>(id);
+            if (!entities.template HasComponent<LocationComponent>(id)) {
+                return 0.0f;
+            }
 
-                    if (entities.template HasComponent<LocationComponent>(a)) {
-                        const auto& loc =
-                            entities.template GetComponent<LocationComponent>(a).loc;
+            const auto& loc = entities.template GetComponent<LocationComponent>(id).loc;
+            return loc.y + sprite.bounds.topLeft.y + sprite.bounds.height;
+        };
 
-                        depthA = loc.y + spriteA.bounds.topLeft.y
-                                    + spriteA.bounds.height;
-                    }
+        // Sort all foreground world sprites together, even if their layers differ.
+        // The layer is only a tie-breaker when two sprites have the same bottom edge.
+        std::stable_sort(foregroundSprites.begin(), foregroundSprites.end(),
+            [&entities, &depthOf](EntityID a, EntityID b) {
+                float depthA = depthOf(a);
+                float depthB = depthOf(b);
 
-                    if (entities.template HasComponent<LocationComponent>(b)) {
-                        const auto& loc =
-                            entities.template GetComponent<LocationComponent>(b).loc;
-
-                        depthB = loc.y + spriteB.bounds.topLeft.y
-                                    + spriteB.bounds.height;
-                    }
-
+                if (depthA != depthB) {
                     return depthA < depthB;
-                });
-        }
+                }
+
+                return entities.template GetComponent<SpriteComponent>(a).layer <
+                       entities.template GetComponent<SpriteComponent>(b).layer;
+            });
+
+        // Screen-space sprites are drawn last, in their layer order.
+        std::stable_sort(screenSprites.begin(), screenSprites.end(),
+            [&entities](EntityID a, EntityID b) {
+                return entities.template GetComponent<SpriteComponent>(a).layer <
+                       entities.template GetComponent<SpriteComponent>(b).layer;
+            });
 
         window->clear();
 
         sf::VertexArray vertices(sf::PrimitiveType::Triangles);  // an empty list of corners
 
-        for (const auto& box : boxes) {
-            for (EntityID id : box) {
-                const auto& spriteComponent = entities.template GetComponent<SpriteComponent>(id);
+        auto appendSprite = [&](EntityID id) {
+            const auto& spriteComponent = entities.template GetComponent<SpriteComponent>(id);
 
-                Point2D basePosition(0.0f, 0.0f);
+            Point2D basePosition(0.0f, 0.0f);
 
-                if (entities.template HasComponent<LocationComponent>(id)) {
-                    basePosition = entities.template GetComponent<LocationComponent>(id).loc;
-                }
-
-                Point2D drawPosition(basePosition.x + spriteComponent.bounds.topLeft.x,
-                                     basePosition.y + spriteComponent.bounds.topLeft.y);
-
-                if (spriteComponent.worldSpace) {
-                    drawPosition = windowManager.WorldToWindow(drawPosition);
-                }
-
-                sf::Sprite sprite = spriteManager.GetSprite(spriteComponent.textureID);
-
-                sf::IntRect sourceRect = sprite.getTextureRect();
-
-                if (sourceRect.size.x <= 0 || sourceRect.size.y <= 0) {
-                    continue;
-                }
-
-                float scaleX = spriteComponent.bounds.width / static_cast<float>(sourceRect.size.x);
-
-                float scaleY =
-                    spriteComponent.bounds.height / static_cast<float>(sourceRect.size.y);
-
-                if (spriteComponent.worldSpace) {
-                    const float worldScale = windowManager.GetWorldScale();
-
-                    if (worldScale <= 0.0f) {
-                        continue;
-                    }
-
-                    scaleX /= worldScale;
-                    scaleY /= worldScale;
-                }
-
-                float screenRight = drawPosition.x + static_cast<float>(sourceRect.size.x) * scaleX;
-                float screenLeft = drawPosition.x;
-                float screenTop = drawPosition.y;
-                float screenBottom =
-                    drawPosition.y + static_cast<float>(sourceRect.size.y) * scaleY;
-
-                // calculate the sprite center
-                float centerX = (screenLeft + screenRight) / 2.0f;
-                float centerY = (screenTop + screenBottom) / 2.0f;
-
-                // convert degrees to radians
-                float angle = spriteComponent.rotation * 3.14159265f / 180.0f;
-
-                float cosAngle = std::cos(angle);
-                float sinAngle = std::sin(angle);
-
-                // rotate a point around the sprite center
-                auto rotatePoint = [&](float x, float y) -> sf::Vector2f {
-                    float dx = x - centerX;
-                    float dy = y - centerY;
-
-                    return {
-                        centerX + dx * cosAngle - dy * sinAngle,
-                        centerY + dx * sinAngle + dy * cosAngle
-                    };
-                };
-
-                sf::Vector2f topLeftPosition = rotatePoint(screenLeft, screenTop);
-                sf::Vector2f topRightPosition = rotatePoint(screenRight, screenTop);
-                sf::Vector2f bottomLeftPosition = rotatePoint(screenLeft, screenBottom);
-                sf::Vector2f bottomRightPosition = rotatePoint(screenRight, screenBottom);
-
-                float sheetLeft = sourceRect.position.x;
-                float sheetRight = sourceRect.position.x + sourceRect.size.x;
-                float sheetTop = sourceRect.position.y;
-                float sheetBottom = sourceRect.position.y + sourceRect.size.y;
-
-                sf::Vertex topLeft;
-                topLeft.position = topLeftPosition;
-                topLeft.texCoords = {sheetLeft, sheetTop};
-                vertices.append(topLeft);
-
-                sf::Vertex topRight;
-                topRight.position = topRightPosition;
-                topRight.texCoords = {sheetRight, sheetTop};
-                vertices.append(topRight);
-
-                sf::Vertex bottomLeft;
-                bottomLeft.position = bottomLeftPosition;
-                bottomLeft.texCoords = {sheetLeft, sheetBottom};
-                vertices.append(bottomLeft);
-
-                sf::Vertex bottomRight;
-                bottomRight.position = bottomRightPosition;
-                bottomRight.texCoords = {sheetRight, sheetBottom};
-                vertices.append(bottomRight);
-
-                vertices.append(topRight);
-                vertices.append(bottomLeft);
+            if (entities.template HasComponent<LocationComponent>(id)) {
+                basePosition = entities.template GetComponent<LocationComponent>(id).loc;
             }
+
+            Point2D drawPosition(basePosition.x + spriteComponent.bounds.topLeft.x,
+                                 basePosition.y + spriteComponent.bounds.topLeft.y);
+
+            if (spriteComponent.worldSpace) {
+                Point2D cameraCenter = windowManager.GetWorldCenter();
+
+                drawPosition.x +=
+                    (cameraCenter.x - mReferenceCamera.x) *
+                    (1.0f - spriteComponent.parallaxFactor);
+
+                drawPosition.y +=
+                    (cameraCenter.y - mReferenceCamera.y) *
+                    (1.0f - spriteComponent.parallaxFactor);
+
+                drawPosition = windowManager.WorldToWindow(drawPosition);
+            }
+
+            sf::Sprite sprite = spriteManager.GetSprite(spriteComponent.textureID);
+
+            sf::IntRect sourceRect = sprite.getTextureRect();
+
+            if (sourceRect.size.x <= 0 || sourceRect.size.y <= 0) {
+                return;
+            }
+
+            float scaleX = spriteComponent.bounds.width / static_cast<float>(sourceRect.size.x);
+
+            float scaleY =
+                spriteComponent.bounds.height / static_cast<float>(sourceRect.size.y);
+
+            if (spriteComponent.worldSpace) {
+                const float worldScale = windowManager.GetWorldScale();
+
+                if (worldScale <= 0.0f) {
+                    return;
+                }
+
+                scaleX /= worldScale;
+                scaleY /= worldScale;
+            }
+
+            float screenRight = drawPosition.x + static_cast<float>(sourceRect.size.x) * scaleX;
+            float screenLeft = drawPosition.x;
+            float screenTop = drawPosition.y;
+            float screenBottom =
+                drawPosition.y + static_cast<float>(sourceRect.size.y) * scaleY;
+
+            // calculate the sprite center
+            float centerX = (screenLeft + screenRight) / 2.0f;
+            float centerY = (screenTop + screenBottom) / 2.0f;
+
+            // convert degrees to radians
+            float angle = spriteComponent.rotation * 3.14159265f / 180.0f;
+
+            float cosAngle = std::cos(angle);
+            float sinAngle = std::sin(angle);
+
+            // rotate a point around the sprite center
+            auto rotatePoint = [&](float x, float y) -> sf::Vector2f {
+                float dx = x - centerX;
+                float dy = y - centerY;
+
+                return {
+                    centerX + dx * cosAngle - dy * sinAngle,
+                    centerY + dx * sinAngle + dy * cosAngle
+                };
+            };
+
+            sf::Vector2f topLeftPosition = rotatePoint(screenLeft, screenTop);
+            sf::Vector2f topRightPosition = rotatePoint(screenRight, screenTop);
+            sf::Vector2f bottomLeftPosition = rotatePoint(screenLeft, screenBottom);
+            sf::Vector2f bottomRightPosition = rotatePoint(screenRight, screenBottom);
+
+            float sheetLeft = sourceRect.position.x;
+            float sheetRight = sourceRect.position.x + sourceRect.size.x;
+            float sheetTop = sourceRect.position.y;
+            float sheetBottom = sourceRect.position.y + sourceRect.size.y;
+
+            sf::Vertex topLeft;
+            topLeft.position = topLeftPosition;
+            topLeft.texCoords = {sheetLeft, sheetTop};
+            vertices.append(topLeft);
+
+            sf::Vertex topRight;
+            topRight.position = topRightPosition;
+            topRight.texCoords = {sheetRight, sheetTop};
+            vertices.append(topRight);
+
+            sf::Vertex bottomLeft;
+            bottomLeft.position = bottomLeftPosition;
+            bottomLeft.texCoords = {sheetLeft, sheetBottom};
+            vertices.append(bottomLeft);
+
+            sf::Vertex bottomRight;
+            bottomRight.position = bottomRightPosition;
+            bottomRight.texCoords = {sheetRight, sheetBottom};
+            vertices.append(bottomRight);
+
+            vertices.append(topRight);
+            vertices.append(bottomLeft);
+        };
+
+        for (EntityID id : backgroundSprites) {
+            appendSprite(id);
+        }
+
+        for (EntityID id : foregroundSprites) {
+            appendSprite(id);
+        }
+
+        // Draw hanging signs after the world sprites so they stay visible above shelves and the player.
+        for (EntityID id : signSprites) {
+            appendSprite(id);
+        }
+
+        for (EntityID id : screenSprites) {
+            appendSprite(id);
         }
 
         window->draw(vertices, &spriteManager.GetTexture());
 
         return kContinue;
     }
+
+private:
+    bool mHasReferenceCamera = false;
+    Point2D mReferenceCamera{0.0f, 0.0f};
 };
 
 }  // namespace ECSEngine
