@@ -123,20 +123,24 @@ public:
                 }}
             );
 
-            em.AddComponent(
-                banana,
-                ECSEngine::SpriteComponent(
-                    bananaPicture,
-                    ECSEngine::Rect{{0, 0}, 48, 48},
-                    true,
-                    21
-                )
+            ECSEngine::SpriteComponent bananaSprite(
+                bananaPicture,
+                ECSEngine::Rect{{0, 0}, 48, 48},
+                true,
+                21
             );
 
-            em.AddComponent(
-                banana,
-                ECSEngine::BananaProjectileComponent{}
-            );
+            bananaSprite.isCollectibleBanana = false;
+            bananaSprite.isParallaxSign = false;
+
+            em.AddComponent(banana, bananaSprite);
+
+            ECSEngine::BananaProjectileComponent projectile;
+            projectile.startPosition = {request.x, request.y};
+            projectile.previousPosition = {request.x, request.y};
+            projectile.maxTravelDistance = 300.0f;
+
+            em.AddComponent(banana, projectile);
         }
 
         return ECSEngine::kContinue;
