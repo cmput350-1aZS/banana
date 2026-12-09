@@ -44,6 +44,8 @@
 #include "MovementSystem.h"
 #include "NavGrid.h"
 #include "RespawnComponent.h"
+#include "RunClockSystem.h"
+#include "RunComponent.h"
 #include "ScoreComponent.h"
 #include "ScoreSystem.h"
 #include "ShopperComponent.h"
@@ -71,7 +73,8 @@ bool gReturnToMainMenu = false;
         ECSEngine::CameraFollower, ECSEngine::InputComponent, ECSEngine::GravityComponent,     \
         ECSEngine::CameraShake, ECSEngine::ScoreComponent, ECSEngine::RespawnComponent,        \
         BananaBagComponent, BananaTimerComponent, ECSEngine::FacingComponent,                  \
-        ECSEngine::BananaProjectileComponent, ShopperComponent, WalkerComponent, EmployeeComponent
+        ECSEngine::BananaProjectileComponent, ShopperComponent, WalkerComponent, EmployeeComponent, \
+        RunComponent
 using Engine = ECSEngine::ECSEngine<COMPONENTS>;
 
 ECSEngine::SpriteID RegisterTextureOnce(
@@ -980,6 +983,7 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     playerBox.collisionBox = ECSEngine::Rect{{-22, 24}, 44, 28};
     em.AddComponent(player, playerBox);
     em.AddComponent(player, BananaBagComponent{});  // starts empty
+    em.AddComponent(player, RunComponent{});        // score 0, 5:00 left
 
     // The 4 people looks: red, yellow and purple hair (shoppers) and blue hair (employees), whose
     // blocks start at these x values in characters.png. They are cut once here so the sprite
@@ -1086,6 +1090,11 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
         gResourcePath + "banana.png", ECSEngine::Rect{{2, 2}, 48, 48});
     ECSEngine::SpriteID thrownBananaPicture = RegisterTextureOnce(engine, 
         gResourcePath + "banana.png", ECSEngine::Rect{{2, 2}, 48, 48});
+    // A full heart (a life left) and an empty heart (a life lost), 32 x 32 each, for the HUD.
+    ECSEngine::SpriteID heartPicture = RegisterTextureOnce(engine,
+        gResourcePath + "heart.png", ECSEngine::Rect{{0, 0}, 32, 32});
+    ECSEngine::SpriteID emptyHeartPicture = RegisterTextureOnce(engine,
+        gResourcePath + "heart-empty.png", ECSEngine::Rect{{0, 0}, 32, 32});
 
     // The HUD panel: stuck to the screen (worldSpace false) with its top-left corner at window
     // pixel (8, 6). Layer 250 draws it above the whole store; the banana slots go on 251, above it.
@@ -1104,6 +1113,39 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
                                   ghostPicture, ECSEngine::Rect{{0, 0}, 32, 32}, false, 251));
         hudSlots.push_back(slot);
     }
+    // One heart per life on the panel's top row (y = 16), 40 px apart like the banana slots, all
+    // starting full. The HudSystem swaps each to empty as lives are lost, so the IDs are kept.
+    std::vector<ECSEngine::EntityID> hudHearts;
+    for (int i = 0; i < kStartLives; i++) {
+        ECSEngine::EntityID heart = em.CreateEntity("hud heart");
+        em.AddComponent(heart,
+                        ECSEngine::LocationComponent{{static_cast<float>(16 + 40 * i), 16.0f}});
+        em.AddComponent(heart, ECSEngine::SpriteComponent(
+                                   heartPicture, ECSEngine::Rect{{0, 0}, 32, 32}, false, 251));
+        hudHearts.push_back(heart);
+    }
+    // hud-digits.png is 11 cells of 24 x 32: digits 0-9, then ':' (cell 10).
+    std::vector<ECSEngine::SpriteID> digitPictures;
+    for (int i = 0; i < 11; i++) {
+        digitPictures.push_back(RegisterTextureOnce(engine,
+            gResourcePath + "hud-digits.png", ECSEngine::Rect{{24 * i, 0}, 24, 32}));
+    }
+    // Top-right, 16 px from the right edge: the score as 3 digits on row 1, the time left as M:SS
+    // (4 cells) on row 2. The HudSystem swaps their pictures every frame.
+    auto makeDigits = [&](int count, float x, float y) {
+        std::vector<ECSEngine::EntityID> digits;
+        for (int i = 0; i < count; i++) {
+            ECSEngine::EntityID digit = em.CreateEntity("hud digit");
+            em.AddComponent(digit, ECSEngine::LocationComponent{{x + 24.0f * i, y}});
+            em.AddComponent(digit, ECSEngine::SpriteComponent(
+                                       digitPictures[0], ECSEngine::Rect{{0, 0}, 24, 32}, false,
+                                       251));
+            digits.push_back(digit);
+        }
+        return digits;
+    };
+    std::vector<ECSEngine::EntityID> scoreDigits = makeDigits(3, 1024.0f - 16.0f - 72.0f, 16.0f);
+    std::vector<ECSEngine::EntityID> timeDigits = makeDigits(4, 1024.0f - 16.0f - 96.0f, 60.0f);
     // Layer 20: above the furniture (10), so bananas on shelves show, and below the player (20).
     const std::uint8_t bananaLayer = 20;
     std::vector<BananaSpot> bananaSpots = LoadBananaSpots(*scene, gResourcePath, "store-bananas.map", bananaPictures, bananaLayer);
@@ -1131,8 +1173,12 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     systems.AddSystem(std::make_unique<GrabSystem<COMPONENTS>>(bananaPictures));
     systems.AddSystem(
         std::make_unique<BananaRespawnSystem<COMPONENTS>>(bananaSpots));
+    // Counts closing time down; before HudSystem, so the HUD shows this frame's time.
+    systems.AddSystem(std::make_unique<RunClockSystem<COMPONENTS>>());
     systems.AddSystem(
-        std::make_unique<HudSystem<COMPONENTS>>(hudSlots, hudBananaPicture, ghostPicture));
+        std::make_unique<HudSystem<COMPONENTS>>(hudSlots, hudBananaPicture, ghostPicture,
+                                                scoreDigits, timeDigits, digitPictures,
+                                                hudHearts, heartPicture, emptyHeartPicture));
     systems.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<COMPONENTS>>());
     // Shoppers come in at the door (layer 10, like the player). They get no CollisionComponent:
     // they only walk routes over open squares, so they never need pushing out of a shelf.
