@@ -1,3 +1,5 @@
+// Keeps assert on in release builds too, so the tests always run.
+#undef NDEBUG
 #include <cassert>
 #include <iostream>
 

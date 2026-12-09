@@ -328,7 +328,7 @@ void LoadCollisionImage(ECSEngine::SceneView<COMPONENTS>& scene,
             em.AddComponent(obstacle, box);
         }
     }
-};
+}
 
 // Builds the NPC route-finding grid once, after the walls and collision rectangles are loaded.
 // Squares under static collision boxes are blocked.
