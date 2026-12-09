@@ -8,10 +8,8 @@
 #include "LocationComponent.h"
 #include "SpriteComponent.h"
 
-// Keeps each employee's sight cone (see EmployeeComponent::cone) on the employee and pointing the
-// way it faces, so the player can see where it is looking. Drawing only: what an employee actually
-// sees is decided in EmployeeChaseSystem. It runs after MovementSystem, so the cone sits where the
-// employee ended up this frame.
+// Keeps each employee's sight cone on the employee, turned the way it faces. Drawing only:
+// EmployeeChaseSystem works out what an employee sees. Runs after MovementSystem.
 template <typename... Components>
 class VisionConeSystem : public ECSEngine::System<Components...> {
 public:
@@ -22,8 +20,8 @@ public:
 
     ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>*,
                                  ECSEngine::SceneView<Components...>* scene) override {
-        // The cone picture points right. Sprites turn clockwise about their middle (y points down),
-        // so each facing spot (0 down, 1 left, 2 right, 3 up) needs this many degrees.
+        // The cone picture points right and sprites rotate clockwise (y points down), so these are
+        // the degrees for facing 0 down, 1 left, 2 right, 3 up.
         static const float kTurn[4] = {90, 180, 0, 270};
 
         auto& em = scene->GetEntityManager();

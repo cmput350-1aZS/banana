@@ -13,6 +13,7 @@ class EngineView;
 template <typename... Components>
 class SceneView;
 
+// Base class for systems; Run is called once per frame.
 template <typename... Components>
 class System {
 public:
@@ -21,12 +22,13 @@ public:
     virtual const std::string& GetName() const = 0;
 };
 
+// Runs its systems in the order they were added. Run returns false once a system returns kExit.
 template <typename... Components>
 class SystemManager {
 public:
     bool Run(EngineView<Components...>* engine, SceneView<Components...>* scene) {
         for (auto& system : mSystems) {
-            if (system->Run(engine, scene) == kExit)  // system wants to exit
+            if (system->Run(engine, scene) == kExit)
             {
                 std::cout << system->GetName() << " requested exit from system manager\n";
                 return false;

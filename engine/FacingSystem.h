@@ -9,12 +9,8 @@
 
 namespace ECSEngine {
 
-// Shows each character's picture for the way it is facing, and plays its walk. For every entity
-// with a FacingComponent and a SpriteComponent: while its velocity is not zero it moves one step
-// through the loop 1, 2, 3, 2 every secondsPerPicture; when it stands still it shows column 2 and
-// goes back to step 0. It copies the chosen picture into the sprite's textureID.
-// It runs after the system that sets facing (the store's TopDownInputSystem) and before
-// SpriteSystem draws.
+// Picks each character's sprite frame from its facing and walk loop. Runs after the system that
+// sets facing (the store's TopDownInputSystem) and before SpriteSystem draws.
 template <typename... Components>
 class FacingSystem : public System<Components...> {
 public:
@@ -26,7 +22,7 @@ public:
     tSystemReturn Run(EngineView<Components...>* engine,
                       SceneView<Components...>* scene) override {
         auto& em = scene->GetEntityManager();
-        // Which of the 3 pictures each step shows: steps 0, 1, 2, 3 are columns 1, 2, 3, 2.
+        // Frame shown at each step of the walk loop.
         static constexpr std::array<std::size_t, 4> kStepPicture = {0, 1, 2, 1};
 
         for (auto& e : em) {
@@ -45,7 +41,7 @@ public:
                 walking = velocity.x != 0 || velocity.y != 0;
             }
 
-            std::size_t picture = 1;  // standing
+            std::size_t picture = 1;  // Standing pose.
             if (walking) {
                 facing.timer += engine->GetFrameTime();
                 if (facing.timer >= facing.secondsPerPicture) {

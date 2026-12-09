@@ -4,6 +4,7 @@
 
 namespace ECSEngine {
 
+// Copies the engine's current key state into every InputComponent.
 template <typename... Components>
 class KeyboardSystem : public System<Components...> {
 public:

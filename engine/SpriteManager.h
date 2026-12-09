@@ -12,27 +12,24 @@
 namespace ECSEngine {
 
 using SpriteID = size_t;
+// Packs sprite pictures into one shared atlas texture and hands them out by SpriteID.
 class SpriteManager {
 public:
     SpriteManager();
     ~SpriteManager() = default;
-    // Copies the sourceRect part of the PNG at texturePath into the shared atlas and returns the ID
-    // of a sprite that shows it. Throws if the file can't be loaded or the atlas is full.
+    // Copies sourceRect of the PNG at texturePath into the atlas and returns the ID of a sprite
+    // showing it. Throws if the file can't be loaded or the atlas is full.
     [[nodiscard]] SpriteID RegisterTexture(const std::string& texturePath, const Rect& sourceRect);
     // Throws std::out_of_range if id was never returned by RegisterTexture.
     sf::Sprite& GetSprite(SpriteID id);
-    // The atlas every sprite is drawn from (one texture means one draw call later).
+    // The atlas every sprite draws from, so they can batch into one draw call.
     sf::Texture& GetTexture() { return mTexture; }
 
 private:
-    // Row packing: where the next sprite goes in the atlas, all in atlas pixels.
-    //   mColMinX: x of the next free spot on the current row.
-    //   mRowMinY: y of the top of the current row.
-    //   mRowMaxY: y of the bottom of the tallest sprite on the current row, which is where the
-    //             next row starts.
+    // Row packing in atlas px: mColMinX is the next free x, mRowMinY the current row's top and
+    // mRowMaxY its bottom, where the next row starts.
     int mRowMinY, mRowMaxY, mColMinX;
-    // The shared atlas. Every sprite keeps a pointer to it, so a SpriteManager must not be copied
-    // or moved after sprites exist.
+    // Sprites point at this atlas, so do not copy or move the manager once sprites exist.
     sf::Texture mTexture;
     std::unordered_map<std::string, SpriteID> mSpriteMap;
     // A SpriteID is an index into this vector.

@@ -7,8 +7,7 @@
 
 namespace ECSEngine {
 
-// Counts every StunComponent down by the frame time and removes it when the time is up, which
-// ends the stun. Systems that move things (WalkSystem) check for the component and stand still.
+// Counts each StunComponent down by the frame time and removes it at 0, which ends the stun.
 template <typename... Components>
 class StunSystem : public System<Components...> {
 public:

@@ -12,20 +12,17 @@
 #include "SpriteComponent.h"
 #include "WalkerComponent.h"
 
-// The most employees in the store. A playtest value.
+// The most employees in the store.
 const std::size_t kMaxEmployees = 4;
-// Seconds between one employee coming in and the next: at 0:00, 1:15, 2:30 and 3:45. A playtest
-// value.
+// Time between one employee coming in and the next, in s.
 const float kEmployeeSpawnGap = 75.0f;
 
-// Brings employees in through the staff door under the STAFF ONLY sign. The first comes in at
-// once, then one more every kEmployeeSpawnGap seconds until there are kMaxEmployees. WalkSystem
-// then walks them.
+// Brings employees in through the staff door under the STAFF ONLY sign: the first at once, then
+// one more every kEmployeeSpawnGap until there are kMaxEmployees.
 template <typename... Components>
 class EmployeeSpawnSystem : public ECSEngine::System<Components...> {
 public:
-    // look: the employee look's walking pictures (see main). layer: the draw layer for employees.
-    // cone: the sight cone picture (assets/vision-cone.png).
+    // look: walking pictures (see main). layer: draw layer. cone: sight cone picture.
     EmployeeSpawnSystem(const ECSEngine::FacingComponent& look, std::uint8_t layer,
                         ECSEngine::SpriteID cone)
         : mLook(look), mLayer(layer), mCone(cone) {}
@@ -47,14 +44,10 @@ public:
         mWait = kEmployeeSpawnGap;
         mSpawned++;
 
-        // Feet in the middle of staff door square (2, 25): x = 32 + 2 * 64 + 32 = 192,
-        // y = 256 + 25 * 64 + 32 = 1888. The location is the middle of the picture, kFeetBelow
-        // (38 px) above the feet, so y = 1850.
+        // Staff door square (2, 25); location is the picture's middle, kFeetBelow above the feet.
         auto& em = scene->GetEntityManager();
-        // Its sight cone: the cone picture centred on the employee, stretched so the wedge is
-        // kSightRange long (the box is twice that each way, because the wedge starts in the
-        // middle). Layer 5 is floor level, under shelves and characters. Turned 270 degrees to
-        // point up like the employee.
+        // The cone box is twice kSightRange each way because the wedge starts in its middle.
+        // Layer 5 is floor level, under shelves and characters.
         ECSEngine::EntityID cone = em.CreateEntity("sight cone");
         em.AddComponent(cone, ECSEngine::LocationComponent{{192, 1850}});
         ECSEngine::SpriteComponent coneSprite(mCone, ECSEngine::Rect{{-kSightRange, -kSightRange},
@@ -66,7 +59,6 @@ public:
         ECSEngine::EntityID employee = em.CreateEntity("employee");
         em.AddComponent(employee, ECSEngine::LocationComponent{{192, 1850}});
         em.AddComponent(employee, ECSEngine::MovementComponent{{0, 0}});
-        // Starts standing, facing up (spot 3), as if just in through the door.
         em.AddComponent(employee, ECSEngine::SpriteComponent(mLook.pictures[3][1],
                                                              ECSEngine::Rect{{-40, -56}, 80, 112},
                                                              true, mLayer));
@@ -86,6 +78,6 @@ private:
     ECSEngine::FacingComponent mLook;  // copied onto each new employee
     std::uint8_t mLayer;
     ECSEngine::SpriteID mCone;
-    float mWait = 0;           // seconds until the next employee; 0 so the first comes at once
+    float mWait = 0;           // s until the next employee; 0 so the first comes at once
     std::size_t mSpawned = 0;  // employees brought in so far (they never leave)
 };

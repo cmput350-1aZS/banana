@@ -1,5 +1,4 @@
 #pragma once
 
-// Labels an entity as a shopper. It holds no data: ShopperSpawnSystem counts the entities that
-// have one, and later systems use it to tell shoppers from employees. Walking is WalkerComponent.
+// Tags an entity as a shopper, so systems can tell shoppers from employees.
 struct ShopperComponent {};

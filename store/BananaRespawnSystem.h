@@ -18,8 +18,8 @@ struct BananaSpot {
     ECSEngine::SpriteComponent banana;
 };
 
-// Counts every banana timer down. When one runs out, a new banana appears on a random empty spot
-// other than the one the grabbed banana came from, and the timer is deleted.
+// Counts down every banana timer. At 0 a banana appears on a random empty spot other than the one
+// it was taken from, and the timer is deleted.
 template <typename... Components>
 class BananaRespawnSystem : public ECSEngine::System<Components...> {
 public:
@@ -50,7 +50,7 @@ public:
                 continue;
             }
 
-            // Built fresh each time, so it is always right: a spot with no picture is empty.
+            // Rebuilt each time so it is always current: a spot with no picture is empty.
             std::vector<const BananaSpot*> empty;
 
             for (const auto& spot : mSpots) {
@@ -70,7 +70,7 @@ public:
                 em.AddComponent(destination.id, destination.banana);
             }
 
-            // Removing doesn't change the list the loop walks: it only marks the entity invalid.
+            // Removing only marks the entity invalid, so it doesn't disturb the loop.
             em.RemoveEntity(id);
         }
 

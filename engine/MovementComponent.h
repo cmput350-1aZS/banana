@@ -9,8 +9,9 @@
 
 namespace ECSEngine {
 
+// Velocity that MovementSystem applies to LocationComponent each frame.
 struct MovementComponent {
-    Point2D velocity;  // Velocity in pixels per second
+    Point2D velocity;  // In px/s.
 };
 
 }  // namespace ECSEngine

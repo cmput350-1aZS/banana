@@ -7,6 +7,7 @@ namespace ECSEngine {
 
 #include <cstdio>
 
+// A 2D point or vector, in px.
 struct Point2D {
     float x, y;
     Point2D(float x = 0, float y = 0) : x(x), y(y) {}
@@ -22,6 +23,7 @@ struct Point2D {
     return Point2D(number * rhs.x, number * rhs.y);
 }
 
+// A line segment between two points.
 struct Line {
     Point2D p1, p2;
 
@@ -34,6 +36,7 @@ struct Line {
     return os;
 }
 
+// A circle given by its center and radius.
 struct Circle {
     Point2D center;
     float radius;
@@ -42,6 +45,7 @@ struct Circle {
     Circle(float x, float y, float r) : center(x, y), radius(r) {}
 };
 
+// An axis-aligned rectangle given by its top-left corner and size.
 struct Rect {
     Point2D topLeft;
     float width, height;

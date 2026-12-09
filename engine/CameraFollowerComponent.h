@@ -12,8 +12,9 @@
 
 namespace ECSEngine {
 
+// Names the entity the camera follows.
 struct CameraFollower {
-    EntityID entityID;  // The entity that this camera follows
+    EntityID entityID;
 };
 
 } 

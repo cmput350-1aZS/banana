@@ -11,24 +11,22 @@
 namespace ECSEngine {
 
 /**
- * @brief Collision data for one entity: what it is, which sides touch something, and its boxes.
+ * @brief Collision data for one entity: its boxes and which sides touched something.
  *
- * Plain data. CollisionLateSystem fills previousCollisionBox, and CollisionSystem reads the
- * boxes and sets the contact flags.
+ * CollisionLateSystem fills previousCollisionBox; CollisionSystem reads the boxes and sets the
+ * contact flags.
  */
 struct CollisionComponent {
-    // Each flag is one bit (": 1") and "= 0" makes it off by default
-    uint8_t staticEntity : 1 = 0;  // CollisionSystem never moves it, but it still blocks others
-    uint8_t doesDamage : 1 = 0;    // Not handled by any system yet
-    // The four contact flags describe the last CollisionSystem run: 1 if the entity was pushed
-    // out of another box from that side
+    uint8_t staticEntity : 1 = 0;  // Never pushed by CollisionSystem, but still blocks others.
+    uint8_t doesDamage : 1 = 0;    // Touching it sends the player to its respawn location.
+    // Contact flags from the last CollisionSystem run: pushed out of another box on that side.
     uint8_t onGround : 1 = 0;
     uint8_t onCeiling : 1 = 0;
     uint8_t onLeftWall : 1 = 0;
     uint8_t onRightWall : 1 = 0;
-    // The bounding box for collision detection, as an offset from the entity's loc
+    // Box as an offset from the entity's location.
     Rect collisionBox{};
-    // The previous bounding box for collision detection, in world position (offset + loc)
+    // Last frame's box in world position (offset + location).
     Rect previousCollisionBox{};
 };
 

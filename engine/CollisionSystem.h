@@ -12,35 +12,34 @@
 
 namespace ECSEngine {
 
-const float kBounceKeep = 0.7f;       // Share of speed a star keeps when it bounces
-const float kShakeMinSpeed = 400.0f;  // Slowest hit (pixels per second) that shakes the screen
-const float kShakeScale = 0.01f;      // Shake size in pixels per pixel-per-second of hit speed
-const int kShakeFrames = 8;           // Frames a shake lasts
+const float kBounceKeep = 0.7f;       // Fraction of speed a star keeps when it bounces.
+const float kShakeMinSpeed = 400.0f;  // Slowest hit that shakes the screen, in px/s.
+const float kShakeScale = 0.01f;      // Shake size in px per px/s of hit speed.
+const int kShakeFrames = 8;           // Frames a shake lasts.
 
 /**
- * @brief Tests whether two boxes share area.
- *
- * Boxes that only touch along an edge do not overlap.
- *
- * @param a The first box, in world coordinates.
- * @param b The second box, in world coordinates.
- * @return True if the boxes overlap, false otherwise.
+ * @brief Tests whether two world-space boxes share area; touching edges do not count.
  */
 inline bool Overlaps(const Rect& a, const Rect& b) {
-    // The boxes overlap unless one is entirely to one side of the other
     if (a.topLeft.x + a.width <= b.topLeft.x) {
-        return false;  // a is entirely left of b
+        return false;
     } else if (a.topLeft.y + a.height <= b.topLeft.y) {
-        return false;  // a is entirely above b
+        return false;
     } else if (a.topLeft.x >= b.topLeft.x + b.width) {
-        return false;  // a is entirely right of b
+        return false;
     } else if (a.topLeft.y >= b.topLeft.y + b.height) {
-        return false;  // a is entirely below b
+        return false;
     }
 
     return true;
 }
 
+// Resolves collisions after MovementSystem. A moving entity that overlaps another box is pushed
+// out on the side it came from, found from previousCollisionBox (saved by CollisionLateSystem):
+// landing sets onGround, a ceiling hit onCeiling, and a side hit onRightWall or onLeftWall.
+// Velocity on that axis is zeroed, or reversed and scaled by kBounceKeep for non-player entities.
+// The player instead collects non-static entities it touches (score +1) and respawns on touching
+// a doesDamage box. Static entities never move but still block others.
 template <typename... Components>
 
 class CollisionSystem : public System<Components...> {
@@ -50,21 +49,6 @@ public:
         return name;
     }
 
-    /**
-     * @brief Pushes moving entities out of whatever they now overlap.
-     *
-     * Runs after MovementSystem. For every valid, non-static entity with a CollisionComponent
-     * and a LocationComponent: clear the four contact flags, build its world box
-     * (collisionBox + loc), then test it against every other such entity. On an overlap,
-     * previousCollisionBox (saved by CollisionLateSystem before the move) tells which side
-     * the entity came from: it was above (landing, onGround), below (onCeiling), left
-     * (onRightWall) or right (onLeftWall) of the other box. The entity's loc is pushed so its
-     * box touches the other box, and its velocity on that axis is set to 0 when it has a
-     * MovementComponent. Static entities are never moved, but they still block others.
-     *
-     * @param engine Gives access to the entity manager.
-     * @return kContinue, so the engine keeps running.
-     */
     tSystemReturn Run(EngineView<Components...>* engine, SceneView<Components...>* scene) override {
         auto& em = scene->GetEntityManager();
         for (auto& e : em) {
@@ -75,14 +59,10 @@ public:
                     auto& collisionComponent = em.template GetComponent<CollisionComponent>(id);
                     auto& locationComponent = em.template GetComponent<LocationComponent>(id);
 
-                    // Static entities are never moved, so skip them as the moving one. They are
-                    // still tested as "other" in the inner loop below, so they block others
                     if (collisionComponent.staticEntity) {
                         continue;
                     }
 
-                    // This entity's box in world coordinates: collisionBox is an offset, so
-                    // add loc to the corner and keep the size
                     Rect currentBox{
                         Point2D(
                             collisionComponent.collisionBox.topLeft.x + locationComponent.loc.x,
@@ -93,7 +73,6 @@ public:
 
                     bool wasOnGround = collisionComponent.onGround;
 
-                    // The contact flags describe this frame only, so clear them before testing
                     collisionComponent.onGround = 0;
                     collisionComponent.onCeiling = 0;
                     collisionComponent.onLeftWall = 0;
@@ -101,7 +80,6 @@ public:
 
                     for (auto& other : em) {
                         auto otherId = other.GetID();
-                        // An entity cannot collide with itself
                         if (otherId == id) {
                             continue;
                         }
@@ -114,7 +92,6 @@ public:
                                 auto& otherLocationComponent =
                                     em.template GetComponent<LocationComponent>(otherId);
 
-                                // The other entity's box in world coordinates, built the same way
                                 Rect otherBox{
                                     Point2D(otherCollisionComponent.collisionBox.topLeft.x +
                                                 otherLocationComponent.loc.x,
@@ -124,9 +101,8 @@ public:
                                     otherCollisionComponent.collisionBox.height,
                                 };
 
-                                // On an overlap, the box from before the move tells which side the
-                                // entity came from. The tests run in this order; the first true
-                                // one is used
+                                // Pickup and respawn are checked first, then the side the entity
+                                // came from; the first match wins.
                                 if (Overlaps(currentBox, otherBox)) {
                                     if (em.template HasComponent<InputComponent>(id) &&
                                         !otherCollisionComponent.staticEntity) {
@@ -158,10 +134,7 @@ public:
                                     if (collisionComponent.previousCollisionBox.topLeft.y +
                                             collisionComponent.previousCollisionBox.height <=
                                         otherBox.topLeft.y) {
-                                        // It was above the other box, so it landed. The push
-                                        // below puts its bottom edge on the other box's top:
-                                        // loc.y = other top - box height - box offset. Then
-                                        // velocity.y is set to 0 so it stops falling
+                                        // Came from above: lands on top of the other box.
                                         collisionComponent.onGround = 1;
                                         locationComponent.loc.y =
                                             otherBox.topLeft.y -
@@ -187,14 +160,12 @@ public:
                                                 movementComponent.velocity.y = 0;
                                             } else {
                                                 movementComponent.velocity.y *=
-                                                    -kBounceKeep;  // Not the player, so only stars
-                                                                   // bounce
+                                                    -kBounceKeep;
                                             }
                                         }
                                     } else if (collisionComponent.previousCollisionBox.topLeft.y >=
                                                otherBox.topLeft.y + otherBox.height) {
-                                        // It was below the other box, so it hit its underside.
-                                        // The push puts its top edge on the other box's bottom
+                                        // Came from below: hits the other box's underside.
                                         collisionComponent.onCeiling = 1;
                                         locationComponent.loc.y =
                                             otherBox.topLeft.y + otherBox.height -
@@ -205,9 +176,7 @@ public:
                                                 em.template GetComponent<MovementComponent>(id);
 
                                             if (em.template HasComponent<InputComponent>(id)) {
-                                                // Hitting a ceiling fast shakes the screen up and
-                                                // down. abs() turns the upward (negative) speed
-                                                // into a size
+                                                // abs() because upward speed is negative.
                                                 float hitSpeed =
                                                     std::abs(movementComponent.velocity.y);
 
@@ -222,17 +191,14 @@ public:
                                                 movementComponent.velocity.y = 0;
                                             } else {
                                                 movementComponent.velocity.y *=
-                                                    -kBounceKeep;  // Not the player, so only stars
-                                                                   // bounce
+                                                    -kBounceKeep;
                                             }
                                         }
 
                                     } else if (collisionComponent.previousCollisionBox.topLeft.x +
                                                    collisionComponent.previousCollisionBox.width <=
                                                otherBox.topLeft.x) {
-                                        // It was left of the other box, so a wall is on its right.
-                                        // Same push as landing, with x and width instead of y
-                                        // and height
+                                        // Came from the left: a wall is on its right.
                                         collisionComponent.onRightWall = 1;
                                         locationComponent.loc.x =
                                             otherBox.topLeft.x -
@@ -257,14 +223,12 @@ public:
                                                 movementComponent.velocity.x = 0;
                                             } else {
                                                 movementComponent.velocity.x *=
-                                                    -kBounceKeep;  // Not the player, so only stars
-                                                                   // bounce
+                                                    -kBounceKeep;
                                             }
                                         }
                                     } else if (collisionComponent.previousCollisionBox.topLeft.x >=
                                                otherBox.topLeft.x + otherBox.width) {
-                                        // It was right of the other box, so a wall is on its left.
-                                        // The push puts its left edge on the other box's right
+                                        // Came from the right: a wall is on its left.
                                         collisionComponent.onLeftWall = 1;
                                         locationComponent.loc.x =
                                             otherBox.topLeft.x + otherBox.width -
@@ -287,8 +251,7 @@ public:
                                                 movementComponent.velocity.x = 0;
                                             } else {
                                                 movementComponent.velocity.x *=
-                                                    -kBounceKeep;  // Not the player, so only stars
-                                                                   // bounce
+                                                    -kBounceKeep;
                                             }
                                         }
                                     }
@@ -303,8 +266,6 @@ public:
                         }
                     }
 
-                    // The player touches the ground this frame but did not last frame: it
-                    // just landed
                     if (em.template HasComponent<InputComponent>(id) &&
                         collisionComponent.onGround && !wasOnGround) {
                         engine->GetSoundManager().GetSound("land").play();

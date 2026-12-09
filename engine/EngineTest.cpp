@@ -44,7 +44,7 @@ static void TestComponents() {
     assert(!em.HasComponent<TestA>(e2));
     assert(em.GetComponent<TestA>(e1).value == 5);
 
-    em.GetComponent<TestA>(e1).value = 9;  // the reference changes the stored component
+    em.GetComponent<TestA>(e1).value = 9;
     assert(em.GetComponent<TestA>(e1).value == 9);
 
     em.AddComponent(e1, TestB{7});
@@ -95,7 +95,7 @@ static void TestRemoveEntityClearsComponents() {
     assert(em.GetComponentStorage<TestB>().mFreeList.size() == 1);
 }
 
-// Test 6: the iterator visits every position, removed ones included, in ID order.
+// the iterator visits every position, removed ones included, in ID order
 static void TestIteration() {
     Manager em;
     auto a = em.CreateEntity("a");

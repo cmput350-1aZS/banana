@@ -25,14 +25,8 @@
 namespace ECSEngine {
 
 /**
- * @brief What a system is allowed to see of the engine: the shared managers, the frame time and
- * the scene stack.
- *
- * Systems receive an EngineView*, not the ECSEngine itself, so they can use the shared resources
- * and start or leave scenes, but cannot run the engine loop. A scene's own entities come from
- * the SceneView a system is given, not from here.
- *
- * @tparam Components The component types the game uses.
+ * @brief What a system may see of the engine: the shared managers, the frame time and the scene
+ * stack. Systems get an EngineView*, so they cannot run the engine loop.
  */
 template <typename... Components>
 class EngineView {
@@ -41,88 +35,48 @@ public:
     virtual SpriteManager& GetSpriteManager() = 0;
     virtual WindowManager& GetWindowManager() = 0;
 
-    /**
-     * @brief Gives the duration of the last frame.
-     *
-     * Pure virtual (= 0): EngineView has no clock, so ECSEngine supplies the value.
-     *
-     * @return Seconds the previous frame took. It is 0 until the first frame has been timed.
-     */
+    /** @brief Seconds the previous frame took; 0 until the first frame is timed. */
     virtual float GetFrameTime() = 0;
 
     virtual const std::bitset<sf::Keyboard::ScancodeCount>& GetKeys() = 0;
 
-    /**
-     * @brief Tells whether debug drawing is switched on (the D key toggles it).
-     *
-     *
-     * @return True while collision boxes should be drawn.
-     */
+    /** @brief True while collision boxes should be drawn (the D key toggles it). */
     virtual bool GetDebug() = 0;
 
-    /**
-     * @brief Gives the top scene, the one the engine runs this frame.
-     *
-     * @return The last scene on the stack. The stack must not be empty.
-     */
+    /** @brief The top scene, the one the engine runs this frame. The stack must not be empty. */
     virtual std::shared_ptr<SceneView<Components...>> GetScene() = 0;
 
     /**
-     * @brief Creates a new, empty scene that shares the engine's window.
+     * @brief Creates an empty scene that shares the engine's window.
      *
-     * Only the engine can build a scene (the ECSScene constructor is private), so systems ask
-     * for one here. The scene is not on the stack until it is passed to AddScene.
-     *
-     * 
-    */
+     * It is not on the stack until it is passed to AddScene.
+     */
     virtual std::shared_ptr<SceneView<Components...>> MakeScene() = 0;
 
-    /**
-     * @brief Asks for a scene to be pushed on the stack.
-     *
-     * The scene waits in a list and goes on the stack at the end of the current frame (or at the
-     * start of Run() if it was added before that), after any finished scene has been popped.
-     *
-     * @param scene The scene to add, usually one made by MakeScene.
-     */
+    /** @brief Queues a scene; it goes on the stack at the end of the current frame. */
     virtual void AddScene(std::shared_ptr<SceneView<Components...>> scene) = 0;
 
     /**
-     * @brief Removes the top scene from the stack right away.
+     * @brief Pops the top scene right away.
      *
-     * Run() already pops a scene that returns kSceneDone, so a system should not also call this
-     * for the same scene.
+     * Run() already pops a scene that returns kSceneDone, so do not also call this for it.
      */
     virtual void PopScene() = 0;
 };
 
 /**
- * @brief Owns the shared managers and the stack of scenes, and runs the game loop.
+ * @brief Owns the shared managers and the scene stack, and runs the game loop.
  *
- * Each frame it handles window and keyboard events, measures the frame time, then asks the top
- * scene to run one frame. A scene that reports it is finished is popped off the stack.
- *
- * @tparam Components The component types the game uses.
+ * Each frame it handles events, times the frame, then runs the top scene once. A scene that
+ * reports it is finished is popped.
  */
 template <typename... Components>
 class ECSEngine : public EngineView<Components...> {
 public:
-    /**
-     * @brief Creates the engine and its window.
-     *
-     * @param width The window width in pixels.
-     * @param height The window height in pixels.
-     * @param name The window title.
-     */
     ECSEngine(unsigned int width, unsigned int height, const std::string& name);
     ~ECSEngine();
 
-    /**
-     * @brief Runs the game loop until the window is closed.
-     *
-     * Scenes added with AddScene before this call are put on the stack first, so the first frame
-     * always has a top scene to run.
-     */
+    /** @brief Runs the game loop until the window closes or no scenes are left. */
     void Run();
 
     SoundManager& GetSoundManager() override { return mSoundManager; }
@@ -141,7 +95,7 @@ public:
     std::shared_ptr<SceneView<Components...>> GetScene() override { return mScenes.back(); }
 
     std::shared_ptr<SceneView<Components...>> MakeScene() override {
-        // new, not std::make_shared: make_shared cannot reach the private ECSScene constructor
+        // new, not make_shared, because the ECSScene constructor is private.
         auto ptr = new ECSScene<Components...>(mWindowManager);
         return std::shared_ptr<ECSScene<Components...>>(ptr);
     }
@@ -153,28 +107,22 @@ public:
     void PopScene() override { mScenes.pop_back(); }
 
 private:
-    /**
-     * @brief Handles window and keyboard events for this frame.
-     *
-     * A key press or release sets or clears that key's bit in keydown of every InputComponent.
-     *
-     * @return False if the window was closed, so the loop should stop; true otherwise.
-     */
+    /** @brief Handles window and keyboard events. Returns false once the window is closed. */
     bool ProcessEvents();
 
-    // The scene stack. The last element is the top scene, the one that runs.
+    // The scene stack; the last element is the top scene, the one that runs.
     std::vector<std::shared_ptr<SceneView<Components...>>> mScenes;
-    // The waiting room: scenes added during a frame. Run() moves them onto mScenes after the pop.
+    // Scenes added during a frame; Run() moves them onto mScenes after the pop.
     std::vector<std::shared_ptr<SceneView<Components...>>> mNewScenes;
 
     SpriteManager mSpriteManager;
     SoundManager mSoundManager;
     WindowManager mWindowManager;
 
-    float mFrameTime = 0.0f;  // Seconds the previous frame took; set once per frame in Run()
-    sf::Clock mClock;         // Restarted every frame, so its reading is the frame's duration
+    float mFrameTime = 0.0f;  // Seconds the previous frame took.
+    sf::Clock mClock;         // Restarted every frame.
 
-    // For debugging - pause and step the engine
+    // Unused debugging flags (pause and step).
     bool running, step;
     int debug = 0;
 
@@ -191,31 +139,27 @@ ECSEngine<Components...>::~ECSEngine() {}
 
 template <typename... Components>
 void ECSEngine<Components...>::Run() {
-    // Set fps to 60
     mWindowManager.GetWindow()->setFramerateLimit(60);
 
-    // Restart once before the loop so the time spent loading is not counted in frame 1
+    // Restart so loading time is not counted in frame 1.
     mClock.restart();
 
-    // Seat the scenes added before Run() so GetScene() never sees an empty stack in frame 1
+    // Scenes added before Run() go on the stack first, so frame 1 has a top scene.
     mScenes.insert(mScenes.end(), mNewScenes.begin(), mNewScenes.end());
     mNewScenes.clear();
 
     while (ProcessEvents() && !mScenes.empty()) {
-        // restart() returns the time since the last restart, which is the previous frame's
-        // duration, and starts timing the next frame
+        // Capped at 1/30 s so a long stall cannot cause a huge step.
         mFrameTime = std::min(mClock.restart().asSeconds(), 1.0f / 30.0f);
 
-        // Run the top scene for one frame. Our own copy of the pointer keeps it alive below.
+        // Hold our own copy: the scene is popped from the stack below.
         auto scene = GetScene();
         auto result = scene->DoOneFrame(this);
-        // The scene says it is finished, so take it off the stack
         if (result == kSceneDone) {
             PopScene();
         }
 
-        // Add the scenes requested this frame only after the pop, so the pop removes the
-        // finished scene and never a new one
+        // Added after the pop, so the pop removes the finished scene, never a new one.
         mScenes.insert(mScenes.end(), mNewScenes.begin(), mNewScenes.end());
         mNewScenes.clear();
 
@@ -227,9 +171,7 @@ template <typename... Components>
 bool ECSEngine<Components...>::ProcessEvents() {
     auto window = mWindowManager.GetWindow();
 
-    // pollEvent() hands back the waiting events one at a time until none are left
     while (auto event = window->pollEvent()) {
-        // The window's close button was clicked: tell Run() to stop
         if (event->template is<sf::Event::Closed>()) {
             return false;
         }
@@ -239,7 +181,6 @@ bool ECSEngine<Components...>::ProcessEvents() {
         if (resized) {
             mWindowManager.UpdateViewport();
         }
-        // getIf returns a pointer if the event is a key press, otherwise nothing
         auto pressed = event->template getIf<sf::Event::KeyPressed>();
         if (pressed) {
             if (pressed->scancode == sf::Keyboard::Scan::D) {

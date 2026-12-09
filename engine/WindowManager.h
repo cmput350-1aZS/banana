@@ -10,16 +10,13 @@
 
 namespace ECSEngine {
 
+// A view onto a window with its own camera (world center and scale), converting between world
+// and window coordinates.
 class WindowManager {
 public:
     WindowManager(unsigned int width, unsigned int height, const std::string& title);
     /**
-     * @brief Borrows an existing window instead of creating one.
-     *
-     * Each scene builds its own WindowManager from the engine's window, so every scene draws into
-     * the same window but keeps its own camera (world center and scale).
-     *
-     * @param window The window to share. It must not be null.
+     * @brief Borrows an existing window, so every scene draws into one window with its own camera.
      */
     WindowManager(std::shared_ptr<sf::RenderWindow> window);
     ~WindowManager() = default;

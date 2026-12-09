@@ -6,6 +6,7 @@
 
 namespace ECSEngine {
 
+// Loads sound files and keeps a playable sf::Sound for each, by name.
 class SoundManager {
 public:
     SoundManager() = default;

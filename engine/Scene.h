@@ -11,21 +11,13 @@ template <typename... Components>
 class EngineView;
 
 /**
- * @brief What a scene reports after running one frame.
- *
- * kSceneContinue keeps the scene on the stack. kSceneDone means it is finished, and the engine
- * pops it.
+ * @brief What a scene reports after one frame; the engine pops it on kSceneDone.
  */
 enum tSceneReturn { kSceneContinue, kSceneDone };
 
 /**
- * @brief What the engine and the systems may see of one scene: its entities, its window view
- * and its systems.
- *
- * SceneView is the interface and ECSScene is the real scene, the same split as EngineView and
- * ECSEngine.
- *
- * @tparam Components The component types the game uses.
+ * @brief What the engine and systems may see of one scene: its entities, window view, shaders
+ * and systems. ECSScene implements it, the same split as EngineView and ECSEngine.
  */
 template <typename... Components>
 class SceneView {
@@ -34,22 +26,15 @@ public:
     virtual WindowManager& GetWindowManager() = 0;
     virtual SystemManager<Components...>& GetSystemManager() = 0;
     virtual ShaderManager& GetShaderManager() = 0;
-    /**
-     * @brief Runs every system of this scene once.
-     *
-     * @param engine The engine, for the shared managers and the frame time.
-     * @return kSceneDone if a system asked to exit, otherwise kSceneContinue.
-     */
+    /** @brief Runs every system of this scene once; kSceneDone if a system asked to exit. */
     virtual tSceneReturn DoOneFrame(EngineView<Components...>* engine) = 0;
 };
 
 /**
- * @brief One screen of the game, such as the menu, the play screen or the pause screen.
+ * @brief One screen of the game, such as the menu or the play screen.
  *
- * It owns its own entities, its own systems and its own window view (camera). Sprites, sounds
- * and the frame time are shared, so they come from the engine, not from here.
- *
- * @tparam Components The component types the game uses.
+ * It owns its entities, systems and window view (camera). Sprites, sounds and the frame time
+ * are shared and come from the engine.
  */
 template <typename... Components>
 class ECSScene : public SceneView<Components...> {
@@ -64,8 +49,8 @@ public:
     }
 
 private:
-    // Private, with ECSEngine as a friend, so scenes can only be created by the engine's
-    // MakeScene. The new scene borrows the engine's window and keeps its own camera.
+    // Private, so scenes are only created through the engine's MakeScene. The scene borrows the
+    // engine's window and keeps its own camera.
     template <typename... T>
     friend class ECSEngine;
     ECSScene(WindowManager& windowManager) : mWindowManager(windowManager.GetWindow()) {}

@@ -3,10 +3,9 @@
 #include <cstddef>
 #include <vector>
 
-// Anything that walks routes around the store (shoppers and employees). WalkSystem fills the
-// route from NavGrid::FindRoute and walks it one square at a time at this walker's speed.
+// Route-following state for anything that walks the store. WalkSystem fills and advances it.
 struct WalkerComponent {
-    std::vector<int> route;  // squares from NavGrid::FindRoute; empty means "pick a new goal"
-    std::size_t step = 0;    // the walker is walking toward route[step]
-    float speed = 0;         // pixels per second
+    std::vector<int> route;  // empty means "pick a new goal"
+    std::size_t step = 0;    // index of the square in route being walked to
+    float speed = 0;         // px/s
 };

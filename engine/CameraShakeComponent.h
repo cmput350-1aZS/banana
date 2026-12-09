@@ -12,6 +12,7 @@
 
 namespace ECSEngine {
     
+// Screen shake: while frameLimit > 0, the camera is jittered up to offset each frame.
 struct CameraShake {
     int frameLimit;
     Point2D offset;

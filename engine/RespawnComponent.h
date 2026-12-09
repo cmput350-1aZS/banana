@@ -9,7 +9,7 @@
 
 namespace ECSEngine {
 
-// location for respawning
+// Where the entity respawns, in px.
 struct RespawnComponent {
     Point2D loc;
 };

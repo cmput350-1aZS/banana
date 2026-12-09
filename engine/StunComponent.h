@@ -2,8 +2,8 @@
 
 namespace ECSEngine {
 
-// Marks an entity as stunned: while it has this component it does not walk. Having the component
-// means stunned, so there is no flag to reset; StunSystem counts it down and removes it at 0.
+// Marks an entity as stunned: it does not walk while it has this. StunSystem removes it when
+// secondsLeft (s) reaches 0.
 struct StunComponent {
     float secondsLeft;
 };

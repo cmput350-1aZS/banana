@@ -5,8 +5,8 @@
 #include "ECSEngine.h"
 #include "RunComponent.h"
 
-// The closing-time countdown: takes each frame's time off the player's RunComponent::timeLeft and
-// stops at 0. It only runs while the game scene is on top, so the pause screen freezes it.
+// The closing-time countdown: counts down the player's RunComponent::timeLeft and stops at 0. It
+// only runs while the game scene is on top, so the pause screen freezes it.
 template <typename... Components>
 class RunClockSystem : public ECSEngine::System<Components...> {
 public:

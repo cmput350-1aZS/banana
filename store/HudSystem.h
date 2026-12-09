@@ -11,10 +11,8 @@
 #include "RunComponent.h"
 #include "SpriteComponent.h"
 
-// Shows how many bananas the player holds: slot i shows a full banana when i < held, and a ghost
-// banana otherwise. Lives work the same way: heart i is full when i < lives, empty otherwise.
-// The slots and hearts are the screen-space entities made in main.cpp. Also shows the player's
-// score (3 digits) and the time until closing (M:SS) by swapping digit pictures.
+// Draws the HUD by swapping pictures on the screen-space entities made in main.cpp: banana slots,
+// hearts, the score and the time until closing (M:SS).
 template <typename... Components>
 class HudSystem : public ECSEngine::System<Components...> {
 public:
@@ -62,7 +60,7 @@ public:
                 em.template GetComponent<ECSEngine::SpriteComponent>(mHearts[i]).textureID =
                     static_cast<int>(i) < run.lives ? mHeart : mEmptyHeart;
             }
-            // 3 cells only, so the score shows as 000 to 999.
+            // Three cells only, so the score caps at 999.
             int score = std::clamp(run.score, 0, 999);
             SetDigit(em, mScoreDigits[0], score / 100);
             SetDigit(em, mScoreDigits[1], score / 10 % 10);
@@ -70,7 +68,7 @@ public:
             // Round up, so the first frame shows 5:00 and 0:00 appears only when time is up.
             int seconds = static_cast<int>(std::ceil(run.timeLeft));
             SetDigit(em, mTimeDigits[0], seconds / 60);
-            SetDigit(em, mTimeDigits[1], 10);  // the ':' cell
+            SetDigit(em, mTimeDigits[1], 10);
             SetDigit(em, mTimeDigits[2], seconds % 60 / 10);
             SetDigit(em, mTimeDigits[3], seconds % 10);
         }
@@ -78,7 +76,6 @@ public:
     }
 
 private:
-    // Shows picture number `cell` (0-9 a digit, 10 the ':') on one digit entity.
     template <typename EM>
     void SetDigit(EM& em, ECSEngine::EntityID digit, int cell) {
         em.template GetComponent<ECSEngine::SpriteComponent>(digit).textureID =

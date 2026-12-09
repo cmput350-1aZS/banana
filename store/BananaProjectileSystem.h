@@ -18,7 +18,7 @@
 template <typename... Components>
 class BananaProjectileSystem : public ECSEngine::System<Components...> {
 public:
-    // starPicture is the star that bursts out of a shopper the banana hits.
+    // starPicture is the star that bursts out of whoever a banana hits.
     explicit BananaProjectileSystem(ECSEngine::SpriteID starPicture) : mStarPicture(starPicture) {}
 
     const std::string& GetName() const override {
@@ -34,8 +34,7 @@ public:
 
         float dt = engine->GetFrameTime();
 
-        // Where to burst stars this frame. Making the stars adds entities, which would break the
-        // loop below, so they are only collected here and made after the loop.
+        // Stars are made after the loop; creating entities while iterating can break it.
         std::vector<ECSEngine::Point2D> starBursts;
 
         for (auto& e : em) {
@@ -173,10 +172,9 @@ public:
             }
 
             // Shoppers and employees have no collision box, so test the banana's square against
-            // each one's picture rectangle. The banana moves about 8 px a frame and a person is
-            // 80 px wide, so testing only where the banana is now cannot skip past one. A hit stuns
-            // them; someone already stunned is skipped, so the banana flies past them. A shopper
-            // hit is worth 2 points, an employee hit 3 (riskier); either turns them angry.
+            // each one's picture rectangle. A banana moves far less than a person's width per
+            // frame, so testing its current position can't skip past one. A hit stuns and turns
+            // them angry; a stunned person is skipped. A shopper hit scores 2, an employee 3.
             constexpr float kHitStunSeconds = 2.0f;
             constexpr float kAngrySeconds = 5.0f;
             int points = 0;  // what this banana's hit is worth; 0 means no hit yet
@@ -206,8 +204,8 @@ public:
                     // Stars come out of the head: 40 px above the middle of the picture.
                     starBursts.push_back({personLocation.loc.x, personLocation.loc.y - 40.0f});
                     em.AddComponent(otherId, ECSEngine::StunComponent{kHitStunSeconds});
-                    // Angry: red for 5 s. Hit again while angry, the 5 s start over (adding a
-                    // second AngryComponent would lose the first one's storage slot).
+                    // A second hit while angry restarts the timer: adding another AngryComponent
+                    // would lose the first one's storage slot.
                     em.template GetComponent<ECSEngine::SpriteComponent>(otherId).shaderName =
                         "angry";
                     if (em.template HasComponent<AngryComponent>(otherId)) {
@@ -222,7 +220,7 @@ public:
             }
 
             if (points > 0) {
-                // The hit's points go to the player's (the RunComponent's) score.
+                // Points go to the player's score (the entity with a RunComponent).
                 for (auto& other : em) {
                     auto otherId = other.GetID();
                     if (em.IsValid(otherId) && em.template HasComponent<RunComponent>(otherId)) {
@@ -249,7 +247,7 @@ public:
             }
         }
 
-        // 6 stars of 16 x 16, 120 px/s for 0.4 s (about 48 px), on layer 200 above everything.
+        // 6 stars of 16 px at 120 px/s for 0.4 s, on layer 200 above everything.
         for (const auto& centre : starBursts) {
             ECSEngine::SpawnBurst(em, centre, mStarPicture, 6, 120.0f, 0.4f, 16.0f, 200);
         }

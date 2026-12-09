@@ -27,6 +27,8 @@
 
 namespace ECSEngine {
 
+// Draws all sprites in layer and depth order, batching consecutive sprites that share a shader
+// into one draw call.
 template <typename... Components>
 class SpriteSystem : public System<Components...> {
 public:
@@ -122,8 +124,8 @@ public:
 
         window->clear();
 
-        sf::VertexArray vertices(sf::PrimitiveType::Triangles);  // an empty list of corners
-        std::string batchShader;  // the shader name the waiting corners asked for, "" for none
+        sf::VertexArray vertices(sf::PrimitiveType::Triangles);  // Corners waiting to be drawn.
+        std::string batchShader;  // The shader the waiting corners use, "" for none.
 
         auto appendSprite = [&](EntityID id) {
             const auto& spriteComponent = entities.template GetComponent<SpriteComponent>(id);
@@ -212,8 +214,8 @@ public:
             float sheetTop = sourceRect.position.y;
             float sheetBottom = sourceRect.position.y + sourceRect.size.y;
 
-            // One draw call can use only one shader. So when this sprite asks for a different
-            // one, draw what is waiting first. Drawing in order keeps the layers right.
+            // One draw call can use only one shader, so draw the waiting batch when the shader
+            // changes. Drawing in order keeps the layers right.
             if (spriteComponent.shaderName != batchShader) {
                 DrawBatch(*window, vertices, spriteManager.GetTexture(),
                           scene->GetShaderManager().GetShader(batchShader));
@@ -267,7 +269,7 @@ public:
             appendSprite(id);
         }
 
-        // Whatever is still waiting after the last sprite.
+        // Draw the last batch.
         DrawBatch(*window, vertices, spriteManager.GetTexture(),
                   scene->GetShaderManager().GetShader(batchShader));
 
@@ -278,8 +280,8 @@ private:
     bool mHasReferenceCamera = false;
     Point2D mReferenceCamera{0.0f, 0.0f};
 
-    // Draws the waiting corners using the sprite sheet and the shader (nullptr means no shader),
-    // then empties the list. Every sprite shader must name its texture "picture".
+    // Draws the waiting corners with the atlas and shader (nullptr for none), then clears them.
+    // Every sprite shader must name its texture "picture".
     static void DrawBatch(sf::RenderWindow& window, sf::VertexArray& vertices,
                           const sf::Texture& sheet, sf::Shader* shader) {
         sf::RenderStates states;

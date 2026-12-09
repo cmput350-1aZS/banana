@@ -14,22 +14,20 @@
 #include "SpriteComponent.h"
 #include "WalkerComponent.h"
 
-// The most shoppers in the store at once. A playtest value.
+// The most shoppers in the store at once.
 const std::size_t kMaxShoppers = 10;
-// Shopper walking speed in pixels per second (the player walks at 300, employees 200). A
-// playtest value.
+// Shopper walking speed, in px/s.
 const float kShopperSpeed = 180;
-// Each new shopper comes in after a random wait between these two, in seconds.
+// Bounds of the random wait before the next shopper comes in, in s.
 const float kSpawnWaitMin = 1.0f;
 const float kSpawnWaitMax = 5.0f;
 
-// Brings shoppers in through the front door. The store starts empty. Each time the wait runs out
-// it picks a new random wait, and if there are fewer than kMaxShoppers shoppers it makes one more,
-// with a random one of the looks main prepared. WalkSystem then walks it.
+// Brings shoppers in through the front door; the store starts empty. When the wait runs out it
+// picks a new random wait and, if there are fewer than kMaxShoppers, makes one with a random look.
 template <typename... Components>
 class ShopperSpawnSystem : public ECSEngine::System<Components...> {
 public:
-    // looks: the shopper looks' walking pictures (see main). layer: the draw layer for shoppers.
+    // looks: the shoppers' walking pictures (see main). layer: the draw layer.
     ShopperSpawnSystem(std::array<ECSEngine::FacingComponent, 3> looks, std::uint8_t layer)
         : mLooks(looks), mLayer(layer), mRandom(std::random_device{}()) {
         mWait = NextWait();
@@ -59,8 +57,7 @@ public:
             return ECSEngine::kContinue;
         }
 
-        // Feet in the middle of door square (15, 0), the middle of the front door: the location is
-        // the middle of the picture, and the feet are kFeetBelow (38 px) lower, at y = 288.
+        // Front door square (15, 0); location is the picture's middle, kFeetBelow above the feet.
         std::uniform_int_distribution<std::size_t> pickLook(0, mLooks.size() - 1);
         const ECSEngine::FacingComponent& look = mLooks[pickLook(mRandom)];
         ECSEngine::EntityID shopper = em.CreateEntity("shopper");
@@ -79,7 +76,6 @@ public:
     }
 
 private:
-    // A random wait between kSpawnWaitMin and kSpawnWaitMax seconds.
     float NextWait() {
         std::uniform_real_distribution<float> pick(kSpawnWaitMin, kSpawnWaitMax);
         return pick(mRandom);
@@ -88,5 +84,5 @@ private:
     std::array<ECSEngine::FacingComponent, 3> mLooks;  // copied onto each new shopper
     std::uint8_t mLayer;
     std::mt19937 mRandom;
-    float mWait;  // seconds until the next shopper may come in
+    float mWait;  // s until the next shopper may come in
 };

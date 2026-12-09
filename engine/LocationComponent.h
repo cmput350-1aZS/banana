@@ -9,11 +9,8 @@
 
 namespace ECSEngine {
 
-// This is a top-left location of an entity all other stored locations are relative to this
-// location. This means that moving this single location will move anything else which is relative
-// to the location such as:
-// - sprite bounding boxes
-// - collision bounding boxes
+// Top-left position of an entity, in px. Sprite and collision boxes are offsets from it, so
+// moving it moves them too.
 struct LocationComponent {
     Point2D loc;
 };

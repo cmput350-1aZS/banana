@@ -9,11 +9,12 @@
 
 namespace ECSEngine {
 
+// Constant acceleration that GravitySystem adds to velocity.
 struct GravityComponent {
     GravityComponent(Point2D acceleration, int disabledTimer = 0)
         : acceleration(acceleration), disabledTimer(disabledTimer) {}
-    Point2D acceleration;  // Acceleration in pixels per second squared
-    int disabledTimer;
+    Point2D acceleration;  // In px/s^2.
+    int disabledTimer;     // Unused.
 };
 
 

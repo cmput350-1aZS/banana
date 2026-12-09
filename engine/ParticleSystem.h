@@ -14,10 +14,9 @@
 
 namespace ECSEngine {
 
-// Creates `count` particles at center, flying outward at evenly spaced angles (360 / count
-// degrees apart) at `speed` px/s, each living `seconds`. Each one is size x size pixels, centred
-// on its location, drawn on `layer`. Creating entities grows the entity list, so never call this
-// inside a loop over the entities: collect the centres in the loop and call it afterwards.
+// Spawns `count` particles at center, flying outward at evenly spaced angles at `speed` px/s.
+// Each lives `seconds` and is a `size` px square on `layer`. Creating entities invalidates the
+// entity iterator, so call it after a loop over the entities, not inside it.
 template <typename EntityManagerType>
 void SpawnBurst(EntityManagerType& em, Point2D center, SpriteID picture, int count, float speed,
                 float seconds, float size, std::uint8_t layer) {
@@ -34,7 +33,7 @@ void SpawnBurst(EntityManagerType& em, Point2D center, SpriteID picture, int cou
     }
 }
 
-// Counts every particle's time down by the frame time and removes the particle at 0.
+// Removes each particle when its secondsLeft runs out.
 template <typename... Components>
 class ParticleSystem : public System<Components...> {
 public:

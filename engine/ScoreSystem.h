@@ -13,6 +13,7 @@
 
 namespace ECSEngine {
 
+// Sets each score's three digit sprites from its score, clamped to 0 to 999.
 template <typename... Components>
 class ScoreSystem : public System<Components...> {
 public:

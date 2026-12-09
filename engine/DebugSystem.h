@@ -5,8 +5,7 @@
 namespace ECSEngine {
 
 /**
- * @brief Draws a box around every collidable entity of its scene while debugging is switched on.
- *
+ * @brief Draws a box around every collidable entity while engine debug is on.
  */
 template <typename... Components>
 class DebugSystem : public System<Components...> {
@@ -16,13 +15,7 @@ public:
         return name;
     }
 
-    /**
-     * @brief Draws red boxes for static entities and green boxes for the rest.
-     *
-     * @param engine The shared engine; tells whether debug drawing is on.
-     * @param scene The scene being run; its entities are drawn through its own window manager.
-     * @return kContinue, so the engine keeps running.
-     */
+    // Red boxes for static entities, green for the rest.
     tSystemReturn Run(EngineView<Components...>* engine, SceneView<Components...>* scene) override {
         if (!engine->GetDebug()) {
             return kContinue;

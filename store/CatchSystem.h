@@ -12,14 +12,11 @@
 
 // Where the player starts a run and goes back to when caught: just inside the front door.
 const ECSEngine::Point2D kEntrance{940, 256};
-// How close an employee must be to catch the player, in pixels, measured between the two
-// locations (the middles of their pictures). A playtest value.
+// How close an employee must be to catch the player, in px, between the two locations.
 const float kCatchDistance = 40;
 
-// Catches the player: an employee that isn't stunned, chasing or not, catches the player by
-// coming within kCatchDistance. The player loses a life and all carried bananas and goes back to
-// kEntrance, keeping the score, and every employee stops chasing. At 0 lives nothing more is
-// caught (the freeze comes later). It runs after MovementSystem, so it uses this frame's places.
+// Costs the player a life, all bananas and a trip back to kEntrance when an unstunned employee
+// gets within kCatchDistance, and ends every chase. Runs after MovementSystem.
 template <typename... Components>
 class CatchSystem : public ECSEngine::System<Components...> {
 public:
@@ -53,7 +50,6 @@ public:
         }
         auto& playerLoc = em.template GetComponent<ECSEngine::LocationComponent>(player).loc;
 
-        // Is any employee close enough? A stunned one is on the floor and can't catch.
         bool caught = false;
         for (auto& e : em) {
             auto id = e.GetID();

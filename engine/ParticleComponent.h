@@ -2,8 +2,7 @@
 
 namespace ECSEngine {
 
-// Marks an entity as a particle: a short-lived picture that ParticleSystem removes when
-// secondsLeft reaches 0. It moves like anything else, with a MovementComponent.
+// Marks a short-lived particle; ParticleSystem removes it when secondsLeft (s) reaches 0.
 struct ParticleComponent {
     float secondsLeft;
 };

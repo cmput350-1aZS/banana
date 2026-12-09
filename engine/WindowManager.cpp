@@ -114,7 +114,6 @@ Rect WindowManager::WorldToWindow(const Rect& rect) const {
     Point2D windowTopLeft = WorldToWindow(rect.topLeft);
 
     return {windowTopLeft, rect.width / mWorldScale, rect.height / mWorldScale};
-    // return Rect();
 }
 
 Point2D WindowManager::WorldToWindow(const Point2D& pt) const {
@@ -135,12 +134,10 @@ void WindowManager::SetCamera(const Point2D& worldPt, const Point2D& screenPt) {
 
 Point2D WindowManager::GetWorldCenter() const {
     return mWorldCenter;
-    // return Point2D();
 }
 
 float WindowManager::GetWorldScale() const {
     return mWorldScale;
-    // return 1;
 }
 
 void WindowManager::SetWorldCenter(const Point2D& worldCenter) { mWorldCenter = worldCenter; }
@@ -163,15 +160,13 @@ void WindowManager::SetWorldRect(const Rect& worldCameraRect) {
 }
 
 float WindowManager::WindowToWorld(float x) const {
-    // converts horizontal window coords -> world coords
+    // Horizontal coordinate only.
     return (x - kVirtualWidth / 2.0f) * mWorldScale + mWorldCenter.x;
-    // return 0;
 }
 
 float WindowManager::WorldToWindow(float x) const {
-    // converts horizontal worldcoords -> window coords
+    // Horizontal coordinate only.
     return (x - mWorldCenter.x) / mWorldScale + kVirtualWidth / 2.0f;
-    // return 0;
 }
 
 }  // namespace ECSEngine

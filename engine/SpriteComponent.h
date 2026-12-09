@@ -16,8 +16,8 @@ namespace ECSEngine {
 // this is only defined if an entity also has a LocationComponent.
 class SpriteComponent {
 public:
-    // The lab machines' g++ 9 can't fill a plain struct with round brackets, so these two
-    // constructors let SpriteComponent(id, box, true, layer) and SpriteComponent x; both compile.
+    // The lab machines' g++ 9 can't fill a plain struct with round brackets, so these
+    // constructors allow both SpriteComponent(id, box, true, layer) and SpriteComponent x;.
     SpriteComponent() = default;
     SpriteComponent(SpriteID id, Rect box, bool inWorld, std::uint8_t spriteLayer)
         : textureID(id), bounds(box), worldSpace(inWorld), layer(spriteLayer) {}

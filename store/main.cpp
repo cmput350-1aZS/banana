@@ -1,6 +1,4 @@
-// Shows the store background (floor, wall, side borders, bottom strip) and the furniture. The
-// store is 2048x2016 but the window is 1024x768, so only the top-left part is visible until a
-// camera is added. The camera comes later.
+// The store game: loads the maps, builds the scenes and runs the engine.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -15,7 +13,6 @@
 #include <vector>
 #include <array>
 
-// These structs must be declared before the system headers below, which name them directly
 #include "AngryComponent.h"
 #include "AngrySystem.h"
 #include "BananaBagComponent.h"
@@ -70,7 +67,7 @@
 #include <SFML/Graphics/Image.hpp>
 #include <SFML/Window/Keyboard.hpp>
 
-// Where the PNGs and map files are, relative to the folder the program runs from (build/store).
+// Folder of the PNGs and map files, relative to the working directory (build/store).
 std::string gResourcePath = "../../assets/";
 
 ECSEngine::SpriteID gMenuBackgroundTexture;
@@ -112,18 +109,15 @@ ECSEngine::SpriteID RegisterTextureOnce(
 }
 
 
-// Reads the dictionary at the start of a level file: "dictionary 1", then one line per letter:
-// letter, PNG name, x, y, width, height. The rectangle is the piece of the PNG that the letter
-// shows. Each piece is registered with the SpriteManager, which copies it into the shared sprite
-// sheet. Reading stops after the word endWord, which starts the next part of the file. Returns the
-// sprite for each letter.
+// Reads the dictionary at the start of a level file: one line per letter (letter, PNG name, x, y,
+// width, height) up to the word endWord. Returns the sprite for each letter.
 std::unordered_map<std::string, ECSEngine::SpriteID> LoadDictionary(Engine& engine,
                                                                     std::ifstream& in,
                                                                     const std::string& path,
                                                                     const std::string& endWord) {
     std::string word;
     int dictionaryType;
-    in >> word >> dictionaryType;  // "dictionary 1"; the number is not used yet
+    in >> word >> dictionaryType;  // Header "dictionary 1"; the number is unused.
 
     std::unordered_map<std::string, ECSEngine::SpriteID> sprites;
     std::string texturePath;
@@ -139,14 +133,9 @@ std::unordered_map<std::string, ECSEngine::SpriteID> LoadDictionary(Engine& engi
     return sprites;
 }
 
-// Reads the map file path + file and adds one entity to the scene for every letter in its grid.
-// A map file has three parts:
-//   1. A dictionary that ends with the word "map" (see LoadDictionary).
-//   2. "map origin X Y tile W H size COLS ROWS": where the grid's top-left corner is in the
-//      world, how big each cell is, and how many cells across and down.
-//   3. ROWS lines of COLS letters. '.' means an empty cell.
-// layer is the draw order of every tile from this file: lower layers are drawn first (underneath).
-// solid gives every tile a static collision box the size of the tile, so nothing walks through it.
+// Reads the map file path + file and adds one entity per letter in its grid: a dictionary ending
+// with "map", then "map origin X Y tile W H size COLS ROWS", then ROWS lines of COLS letters
+// ('.' is empty). Tiles go on layer; solid tiles get a static collision box the size of the tile.
 void LoadMap(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const std::string& path,
              const std::string& file, std::uint8_t layer, bool solid) {
     std::ifstream in(path + file);
@@ -155,16 +144,14 @@ void LoadMap(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const std:
         return;
     }
 
-    // Part 1: the dictionary.
     auto sprites = LoadDictionary(engine, in, path, "map");
 
-    // Part 2: the grid size. The words "origin", "tile" and "size" are read into word and ignored.
+    // The keywords between the numbers ("origin", "tile", "size") are read into word and dropped.
     std::string word;
     float ox, oy, tw, th;
     int gw, gh;
     in >> word >> ox >> oy >> word >> tw >> th >> word >> gw >> gh;
 
-    // Part 3: the grid itself, one row of letters at a time.
     auto& em = scene.GetEntityManager();
     for (int row = 0; row < gh; row++) {
         in >> word;
@@ -181,8 +168,7 @@ void LoadMap(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const std:
 
             ECSEngine::EntityID tile = em.CreateEntity("tile");
             em.AddComponent(tile, ECSEngine::LocationComponent{{ox + col * tw, oy + row * th}});
-            // at() throws if the letter was never in the dictionary, instead of silently drawing
-            // sprite 0.
+            // at() throws on an unknown letter instead of silently drawing sprite 0.
             em.AddComponent(
                 tile, ECSEngine::SpriteComponent(sprites.at(std::string(1, letter)),
                                                  ECSEngine::Rect{{0, 0}, tw, th}, true, layer));
@@ -196,10 +182,9 @@ void LoadMap(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const std:
     }
 }
 
-// Reads the piece file path + file and adds one entity per line, for things that don't sit on a
-// grid, like furniture. The file has a dictionary that ends with the word "pieces" (see
-// LoadDictionary), then how many pieces there are, then one line per piece: letter, x, y. (x, y)
-// is the piece's top-left corner in the world, and it is drawn at the size it was cut from its PNG.
+// Reads the piece file path + file and adds one furniture entity per piece. The file holds a
+// dictionary ending with "pieces", the piece count, then one "letter x y" line per piece, where
+// (x, y) is its top-left corner in the world.
 void LoadPieces(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const std::string& path,
                 const std::string& file, std::uint8_t layer) {
     std::ifstream in(path + file);
@@ -225,8 +210,7 @@ void LoadPieces(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const s
             return;
         }
 
-        // at() throws if the letter was never in the dictionary, as in LoadMap. The sprite
-        // remembers the size of its piece, so the file doesn't have to repeat it on every line.
+        // The piece is drawn at the size it was cut from its PNG, so the file needn't list sizes.
         ECSEngine::SpriteID sprite = sprites.at(letter);
         auto size = engine.GetSpriteManager().GetSprite(sprite).getTextureRect().size;
         ECSEngine::Rect bounds{{0, 0}, static_cast<float>(size.x), static_cast<float>(size.y)};
@@ -345,7 +329,7 @@ void LoadCollisionImage(ECSEngine::SceneView<COMPONENTS>& scene,
 };
 
 // Builds the NPC route-finding grid once, after the walls and collision rectangles are loaded.
-// For now every square starts open; marking the squares under static collision boxes comes next.
+// Squares under static collision boxes are blocked.
 NavGrid BuildNavGrid(ECSEngine::SceneView<COMPONENTS>& scene) {
     NavGrid grid;
     grid.blocked.assign(grid.cols * grid.rows, false);
@@ -353,13 +337,13 @@ NavGrid BuildNavGrid(ECSEngine::SceneView<COMPONENTS>& scene) {
     auto& em = scene.GetEntityManager();
     for (auto& e : em) {
         auto id = e.GetID();
-        // Only static boxes (walls, shelves) block squares; moving things like the player don't.
+        // Only static boxes (walls, shelves) block squares, not movers like the player.
         if (!em.IsValid(id) || !em.HasComponent<ECSEngine::LocationComponent>(id) ||
             !em.HasComponent<ECSEngine::CollisionComponent>(id) ||
             !em.GetComponent<ECSEngine::CollisionComponent>(id).staticEntity) {
             continue;
         }
-        // The box's edges in world pixels. right and bottom are the last pixels inside the box.
+        // Box edges in world px; right and bottom are the last pixels inside the box.
         const auto& loc = em.GetComponent<ECSEngine::LocationComponent>(id).loc;
         const auto& box = em.GetComponent<ECSEngine::CollisionComponent>(id).collisionBox;
         float left = loc.x + box.topLeft.x;
@@ -367,8 +351,7 @@ NavGrid BuildNavGrid(ECSEngine::SceneView<COMPONENTS>& scene) {
         float right = left + box.width - 1;
         float bottom = top + box.height - 1;
 
-        // Which columns and rows those edges are on. std::floor, not a cast, so a pixel left of
-        // the floor (-0.5 squares) becomes column -1 instead of column 0.
+        // std::floor, not a cast, so edges left of or above the board give -1 instead of 0.
         int firstCol = static_cast<int>(std::floor((left - grid.originX) / grid.tile));
         int lastCol = static_cast<int>(std::floor((right - grid.originX) / grid.tile));
         int firstRow = static_cast<int>(std::floor((top - grid.originY) / grid.tile));
@@ -384,7 +367,6 @@ NavGrid BuildNavGrid(ECSEngine::SceneView<COMPONENTS>& scene) {
         }
     }
 
-    // List the open squares once, so shoppers can pick a random goal from them.
     for (int i = 0; i < grid.cols * grid.rows; i++) {
         if (!grid.blocked[i]) {
             grid.open.push_back(i);
@@ -392,7 +374,6 @@ NavGrid BuildNavGrid(ECSEngine::SceneView<COMPONENTS>& scene) {
     }
     std::cout << grid.open.size() << " open squares\n";
 
-    // Print the grid once so it can be checked against the store: # blocked, . open.
     for (int row = 0; row < grid.rows; row++) {
         for (int col = 0; col < grid.cols; col++) {
             std::cout << (grid.blocked[row * grid.cols + col] ? '#' : '.');
@@ -403,7 +384,7 @@ NavGrid BuildNavGrid(ECSEngine::SceneView<COMPONENTS>& scene) {
     return grid;
 }
 
-// How many spots start with a banana besides spots 1 and 4, which always do.
+// How many random spots start with a banana, besides spots 1 and 4.
 const std::size_t kRandomStartBananas = 5;
 
 
@@ -415,10 +396,9 @@ enum class BananaType {
     STANDING_FREEZER
 };
 
-// Reads the banana spots from path + file: how many spots there are, then one "x y" line per spot,
-// in spot order (the first line is spot 1). (x, y) is the top-left corner of a banana on that spot.
-// Every spot is an entity that always exists. A spot with a SpriteComponent holds a banana; a spot
-// without one is empty. Spots 1 and 4 start with a banana, plus kRandomStartBananas random others.
+// Reads the banana spots from path + file: the spot count, then one "x y" line per spot (the
+// banana's top-left corner), in spot order. Every spot is an entity that always exists; it holds a
+// banana while it has a SpriteComponent. Spots 1 and 4 start full, plus kRandomStartBananas others.
 // Returns the IDs and pictures of every spot made, in spot order, so the respawn system knows which
 // picture belongs to each spot.
 std::vector<BananaSpot> LoadBananaSpots(
@@ -474,8 +454,8 @@ std::vector<BananaSpot> LoadBananaSpots(
 
         std::size_t spriteIndex = static_cast<std::size_t>(spotTypes[i]);
 
-        // Each picture is cut 1 px bigger on every side than its banana, so the outline shader has
-        // see-through pixels to draw on; the -1 offset below keeps the banana itself on (x, y).
+        // Pictures are cut 1 px bigger on every side so the outline shader has see-through pixels
+        // to draw on; the -1 offsets below keep the banana itself on (x, y).
         const std::array<ECSEngine::Rect, 4> bananaBounds = {
             ECSEngine::Rect{{0, 0}, 54, 46},
             ECSEngine::Rect{{0, 0}, 46, 46},
@@ -508,7 +488,6 @@ std::vector<BananaSpot> LoadBananaSpots(
         }
     }
 
-    // Shuffle the other spots into a random order and fill the first few.
     std::mt19937 generator(std::random_device{}());
     std::shuffle(others.begin(), others.end(), generator);
 
@@ -521,13 +500,12 @@ std::vector<BananaSpot> LoadBananaSpots(
 }
 
 
-// Speed of the player walking in the store, in pixels per second. A guess to be tuned.
+// Player walking speed, in px/s.
 const float kWalkSpeed = 300;
 
-// Walks every entity that has an InputComponent and a MovementComponent with the four arrow keys.
-// Unlike the platformer's InputSystem there is no gravity, jumping or dashing: Up and Down move
-// the entity just like Left and Right. It sets the velocity; MovementSystem then moves the entity.
-// KeyboardSystem must run before it, because it fills in the InputComponent's keydown.
+// Sets the velocity and facing of every entity with an InputComponent and a MovementComponent from
+// WASD or the arrow keys. MovementSystem applies the velocity. KeyboardSystem must run before it,
+// because it fills in keydown.
 template <typename... Components>
 class TopDownInputSystem : public ECSEngine::System<Components...> {
 public:
@@ -550,19 +528,16 @@ public:
             const auto& keys = em.template GetComponent<ECSEngine::InputComponent>(id).keydown;
             auto& velocity = em.template GetComponent<ECSEngine::MovementComponent>(id).velocity;
 
-            // Start from standing still, then add the speed of each held key, so Left and Right
-            // held together cancel out. shortcut: a diagonal is about 1.4x faster than straight,
-            // fix it by dividing by the vector length once it matters.
+            // Rebuilt from the held keys every frame. Diagonals come out about 1.4x faster than
+            // straight; dividing by the vector length would fix it.
             velocity = {0, 0};
-            // WASD is the design's control scheme; the arrow keys also work.
             if (keys[ECSEngine::Key::D] || keys[ECSEngine::Key::Right]) velocity.x += kWalkSpeed;
             if (keys[ECSEngine::Key::A] || keys[ECSEngine::Key::Left]) velocity.x -= kWalkSpeed;
-            // screen y points down
+            // Screen y points down.
             if (keys[ECSEngine::Key::S] || keys[ECSEngine::Key::Down]) velocity.y += kWalkSpeed;
             if (keys[ECSEngine::Key::W] || keys[ECSEngine::Key::Up]) velocity.y -= kWalkSpeed;
 
-            // Turn to face the way it walks (numbers as in FacingComponent). With no key held
-            // none of the ifs match, so it keeps looking the way it last walked.
+            // Facing numbers are FacingComponent's; with no key held the last facing is kept.
             if (!em.template HasComponent<ECSEngine::FacingComponent>(id)) {
                 continue;
             }
@@ -902,7 +877,7 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
 
     scene->GetShaderManager().RegisterShader(gResourcePath + "angry.frag", "angry");
     scene->GetShaderManager().RegisterShader(gResourcePath + "outline.frag", "outline");
-    // The outline shader looks one atlas pixel away. The atlas never changes size, so set it once.
+    // The outline shader samples one atlas pixel away; the atlas size is fixed, so set it once.
     sf::Vector2u atlasSize = engine.GetSpriteManager().GetTexture().getSize();
     scene->GetShaderManager().GetShader("outline")->setUniform(
         "texel",
@@ -916,8 +891,7 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     LoadMap(engine, *scene, gResourcePath, "store-side.map", 1, true);   // left and right borders
     LoadMap(engine, *scene, gResourcePath, "store-bottom.map", 1, true); // bottom row and border
 
-    // Furniture goes on layer 10: above the background (0) and below the player (20), so for now
-    // the player is always drawn on top of it.
+    // Furniture goes on layer 10, above the background.
     // SpriteSystem now depth-sorts foreground sprites by their bottom Y-coordinate across layers.
     LoadPieces(engine, *scene, gResourcePath, "store-furniture.map", 10);
 
@@ -955,18 +929,12 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     LoadCollisionImage(*scene, gResourcePath, "store-collision.png");
     NavGrid grid = BuildNavGrid(*scene);
     // The player is the monkey: the 80 x 112 box at column 2, row 1 of characters.png (standing,
-    // facing down), drawn at its own 80 x 112 so the pixels stay sharp. It starts just inside
-    // the entrance door, in its left half so the whole player is visible without a camera.
-    // Location is the top-left corner, in world pixels. Layer 20 puts it above the background
-    // (layer 0). MovementComponent holds its velocity and InputComponent makes it listen to the
-    // keyboard.
+    // facing down), drawn at its own size so the pixels stay sharp, centred on its location.
     ECSEngine::EntityID player = em.CreateEntity("player");
     em.AddComponent(player, ECSEngine::LocationComponent{kEntrance});
     em.AddComponent(player, ECSEngine::MovementComponent{{0, 0}});
-    // The monkey's 3 walking pictures for each of the 8 directions (see FacingComponent for the
-    // order). Spots 0-3 start at column 1 of the sheet (x = 0), spots 4-7 at column 4 (x = 240);
-    // the 3 pictures sit side by side, 80 apart. Each spot moves one 112-tall row down, starting
-    // again at the top after 4.
+    // 3 walking pictures for each of the 8 facings (FacingComponent's order). Spots 0-3 start at
+    // x = 0 in the sheet and spots 4-7 at x = 240; pictures are 80 px apart, rows 112 px apart.
     ECSEngine::FacingComponent playerFacing;
     for (std::size_t spot = 0; spot < 8; spot++) {
         int left = spot < 4 ? 0 : 240;
@@ -986,21 +954,19 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     em.AddComponent(player, playerSprite);
     em.AddComponent(player, playerFacing);
     em.AddComponent(player, ECSEngine::InputComponent(player));
-    // The player's box covers only the monkey's feet (the bottom 28 px of the 80 x 112 picture,
-    // centred), because in a top-down view the head may overlap the shelf behind. 44 wide fits
-    // the 64-wide aisles with room to spare. It isn't static, so it can be pushed.
+    // The box covers only the feet (bottom 28 px, centred), so the head may overlap the shelf
+    // behind it in the top-down view. 44 px wide fits the 64 px aisles.
     ECSEngine::CollisionComponent playerBox;
     playerBox.collisionBox = ECSEngine::Rect{{-22, 24}, 44, 28};
     em.AddComponent(player, playerBox);
-    em.AddComponent(player, BananaBagComponent{});  // starts empty
-    em.AddComponent(player, RunComponent{});        // score 0, 5:00 left
+    em.AddComponent(player, BananaBagComponent{});
+    em.AddComponent(player, RunComponent{});
 
-    // The 4 people looks: red, yellow and purple hair (shoppers) and blue hair (employees), whose
-    // blocks start at these x values in characters.png. They are cut once here so the sprite
-    // sheet is finished before the game starts. Each look holds 3 walking pictures, 80 apart, for
-    // each of its 4 rows (down, left, right, up), which are FacingComponent's spots 0-3. People
-    // have no diagonal pictures and never walk diagonally, so spots 4-7 just reuse left (up-left,
-    // down-left) and right.
+    // The 4 looks: red, yellow and purple hair (shoppers) and blue hair (employees); lookX is where
+    // each block starts in characters.png. They are cut here so the sprite sheet is finished
+    // before the game starts. Rows are down, left, right, up (FacingComponent's spots 0-3); people
+    // never walk diagonally, so spots 4-7 (up-left, up-right, down-left, down-right) reuse left and
+    // right.
     std::array<ECSEngine::FacingComponent, 4> personLooks;
     const int lookX[4] = {752, 1008, 1260, 496};
     for (std::size_t look = 0; look < 4; look++) {
@@ -1013,10 +979,10 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
                                                               ECSEngine::Rect{{x, y}, 80, 112});
             }
         }
-        personLooks[look].pictures[4] = personLooks[look].pictures[1];  // up-left: left
-        personLooks[look].pictures[5] = personLooks[look].pictures[2];  // up-right: right
-        personLooks[look].pictures[6] = personLooks[look].pictures[1];  // down-left: left
-        personLooks[look].pictures[7] = personLooks[look].pictures[2];  // down-right: right
+        personLooks[look].pictures[4] = personLooks[look].pictures[1];
+        personLooks[look].pictures[5] = personLooks[look].pictures[2];
+        personLooks[look].pictures[6] = personLooks[look].pictures[1];
+        personLooks[look].pictures[7] = personLooks[look].pictures[2];
     }
     std::array<ECSEngine::FacingComponent, 3> shopperLooks{personLooks[0], personLooks[1],
                                                            personLooks[2]};
@@ -1066,40 +1032,33 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     };
 
 
-    // HUD pictures: an empty banana slot (a faint grey banana, same size as banana.png) and the
-    // dark box drawn behind the HUD, sized for 3 slots.
     ECSEngine::SpriteID ghostPicture = RegisterTextureOnce(engine, 
         gResourcePath + "banana-ghost.png", ECSEngine::Rect{{0, 0}, 48, 48});
     ECSEngine::SpriteID panelPicture = RegisterTextureOnce(engine, 
         gResourcePath + "hud-panel.png", ECSEngine::Rect{{0, 0}, 136, 100});
-    // banana.png again, under its own ID: GrabSystem treats any bananaPictures ID as a
-    // banana to grab, so the HUD's full slots must use a different ID. The HUD needs no outline,
-    // so it takes only the 48 x 48 banana inside the border.
+    // The HUD's full slots need an ID outside bananaPictures, which GrabSystem treats as bananas
+    // to grab. The HUD needs no outline, so it takes only the 48 x 48 banana inside the border.
     ECSEngine::SpriteID hudBananaPicture = RegisterTextureOnce(engine, 
         gResourcePath + "banana.png", ECSEngine::Rect{{2, 2}, 48, 48});
     ECSEngine::SpriteID thrownBananaPicture = RegisterTextureOnce(engine, 
         gResourcePath + "banana.png", ECSEngine::Rect{{2, 2}, 48, 48});
-    // A full heart (a life left) and an empty heart (a life lost), 32 x 32 each, for the HUD.
     ECSEngine::SpriteID heartPicture = RegisterTextureOnce(engine,
         gResourcePath + "heart.png", ECSEngine::Rect{{0, 0}, 32, 32});
     ECSEngine::SpriteID emptyHeartPicture = RegisterTextureOnce(engine,
         gResourcePath + "heart-empty.png", ECSEngine::Rect{{0, 0}, 32, 32});
     // An employee's sight cone: a see-through 90-degree wedge, 320 px long, pointing right from
-    // the middle of a 640 x 640 picture. VisionConeSystem turns it the way the employee faces.
+    // the picture's centre. VisionConeSystem rotates it to the employee's facing.
     ECSEngine::SpriteID conePicture = RegisterTextureOnce(engine,
         gResourcePath + "vision-cone.png", ECSEngine::Rect{{0, 0}, 640, 640});
-    // The star particle that bursts out of a shopper hit by a banana.
     ECSEngine::SpriteID starPicture = RegisterTextureOnce(engine,
         gResourcePath + "star.png", ECSEngine::Rect{{0, 0}, 16, 16});
 
-    // The HUD panel: stuck to the screen (worldSpace false) with its top-left corner at window
-    // pixel (8, 6). Layer 250 draws it above the whole store; the banana slots go on 251, above it.
+    // The HUD is fixed to the screen (worldSpace false). Layer 250 is above the whole store; the
+    // slots, hearts and digits go on 251, above the panel.
     ECSEngine::EntityID hudPanel = em.CreateEntity("hud panel");
     em.AddComponent(hudPanel, ECSEngine::LocationComponent{{8, 6}});
     em.AddComponent(hudPanel, ECSEngine::SpriteComponent(
                                   panelPicture, ECSEngine::Rect{{0, 0}, 136, 100}, false, 250));
-    // One slot per banana the player can carry, all starting empty (ghost). The HudSystem will
-    // swap each slot's picture, so the slot IDs are kept in hudSlots.
     std::vector<ECSEngine::EntityID> hudSlots;
     for (int i = 0; i < kMaxBananas; i++) {
         ECSEngine::EntityID slot = em.CreateEntity("hud slot");
@@ -1109,8 +1068,6 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
                                   ghostPicture, ECSEngine::Rect{{0, 0}, 32, 32}, false, 251));
         hudSlots.push_back(slot);
     }
-    // One heart per life on the panel's top row (y = 16), 40 px apart like the banana slots, all
-    // starting full. The HudSystem swaps each to empty as lives are lost, so the IDs are kept.
     std::vector<ECSEngine::EntityID> hudHearts;
     for (int i = 0; i < kStartLives; i++) {
         ECSEngine::EntityID heart = em.CreateEntity("hud heart");
@@ -1127,7 +1084,7 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
             gResourcePath + "hud-digits.png", ECSEngine::Rect{{24 * i, 0}, 24, 32}));
     }
     // Top-right, 16 px from the right edge: the score as 3 digits on row 1, the time left as M:SS
-    // (4 cells) on row 2. The HudSystem swaps their pictures every frame.
+    // (4 cells) on row 2.
     auto makeDigits = [&](int count, float x, float y) {
         std::vector<ECSEngine::EntityID> digits;
         for (int i = 0; i < count; i++) {
@@ -1153,10 +1110,8 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     //      foregroundPicture,
     //      ECSEngine::Rect{{0, 0}, 2048, 2016}, true, 30));
 
-    // Order matters: the keys are read, turned into a velocity, the boxes are remembered, the
-    // velocity moves the player, the player is pushed out of anything it moved into, and last
-    // SpriteSystem draws everything. No camera yet: the window shows the world from (0, 0) to
-    // (1024, 768).
+    // Order matters: keys become a velocity, the velocity moves entities, collision pushes them
+    // out of anything solid, and SpriteSystem draws last.
     auto& systems = scene->GetSystemManager();
 
     systems.AddSystem(std::make_unique<ECSEngine::KeyboardSystem<COMPONENTS>>());
@@ -1176,14 +1131,12 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
                                                 scoreDigits, timeDigits, digitPictures,
                                                 hudHearts, heartPicture, emptyHeartPicture));
     systems.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<COMPONENTS>>());
-    // Shoppers come in at the door (layer 10, like the player). They get no CollisionComponent:
-    // they only walk routes over open squares, so they never need pushing out of a shelf.
+    // Shoppers enter at the door (layer 10). No CollisionComponent: they only walk open squares.
     systems.AddSystem(std::make_unique<ShopperSpawnSystem<COMPONENTS>>(shopperLooks, 10));
-    // Employees come in at the staff door, one now and one more every 75 s up to 4 (layer 10).
+    // Employees enter at the staff door (layer 10).
     systems.AddSystem(std::make_unique<EmployeeSpawnSystem<COMPONENTS>>(employeeLook, 10,
                                                                         conePicture));
-    // Decides who chases the player and gives chasers routes to the player; before WalkSystem,
-    // which walks those routes.
+    // Picks who chases the player and routes them to it; before WalkSystem, which walks the routes.
     systems.AddSystem(std::make_unique<EmployeeChaseSystem<COMPONENTS>>(grid));
     // Counts stuns down; before WalkSystem, so a walker moves on the frame its stun ends.
     systems.AddSystem(std::make_unique<ECSEngine::StunSystem<COMPONENTS>>());
@@ -1191,17 +1144,14 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     systems.AddSystem(std::make_unique<WalkSystem<COMPONENTS>>(grid));
     systems.AddSystem(std::make_unique<ECSEngine::MovementSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::CollisionSystem<COMPONENTS>>());
-    // Employees catch the player; after MovementSystem and CollisionSystem, so it compares
-    // where everyone ended up this frame.
+    // Employees catch the player; after Movement and Collision, so it compares final positions.
     systems.AddSystem(std::make_unique<CatchSystem<COMPONENTS>>());
     // Moves and turns the employees' sight cones; after MovementSystem, so they keep up.
     systems.AddSystem(std::make_unique<VisionConeSystem<COMPONENTS>>());
 
     // update thrown bananas (spin them and remove them after their lifetime)
     systems.AddSystem(std::make_unique<BananaProjectileSystem<COMPONENTS>>(starPicture));
-    // Removes particles whose time is up.
     systems.AddSystem(std::make_unique<ECSEngine::ParticleSystem<COMPONENTS>>());
-    // Counts angry shoppers down and takes the red off when the 5 s are up.
     systems.AddSystem(std::make_unique<AngrySystem<COMPONENTS>>());
 
     // update camera after player movement and collision

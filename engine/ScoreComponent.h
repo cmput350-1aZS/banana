@@ -8,8 +8,8 @@
 
 namespace ECSEngine {
 
-// The sprite rectangle is relative to the entity location in the world
-// This is only defined if an entity also has a LocationComponent.
+// A score shown as three digit sprites. digitTextureID holds the pictures for 0 to 9 and digitID
+// the entities showing the hundreds, tens and ones; ScoreSystem keeps them in step with score.
 class ScoreComponent {
 public:
     int score;

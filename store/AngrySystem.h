@@ -6,8 +6,7 @@
 #include "Scene.h"
 #include "SpriteComponent.h"
 
-// Counts every AngryComponent down by the frame time. When the time is up it removes the component
-// and takes the red shader off the sprite, so the shopper looks normal again.
+// Counts every AngryComponent down. At 0 it removes the component and the red shader.
 template <typename... Components>
 class AngrySystem : public ECSEngine::System<Components...> {
 public:

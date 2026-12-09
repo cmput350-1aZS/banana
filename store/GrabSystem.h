@@ -14,15 +14,12 @@
 #include "SpriteComponent.h"
 
 // How far the player can reach to grab, from the centre of their body to the centre of the
-// banana, in pixels. Spots 6 and 11 are deep in their shelves: the closest the player can get is
-// 120, so this must stay above that.
+// banana, in px. Must stay above 120, the closest the player can get to spots 6 and 11.
 const float kGrabReach = 128;
 
-// Every frame, for each entity with a BananaBagComponent that isn't full, finds the nearest
-// banana within kGrabReach. If E was just pressed it takes that banana; otherwise the banana
-// gets an outline (shader "outline") to show a grab would work. A banana is an entity whose
-// SpriteComponent shows one of the four banana pictures. Taking it removes that
-// SpriteComponent, so its spot becomes empty.
+// Lets an entity with a non-full BananaBagComponent grab the nearest banana within kGrabReach on
+// an E press; otherwise that banana gets the "outline" shader. A banana is an entity whose sprite
+// shows one of the four banana pictures; grabbing removes its SpriteComponent, emptying the spot.
 template <typename... Components>
 class GrabSystem : public ECSEngine::System<Components...> {
 public:
@@ -36,7 +33,7 @@ public:
 
     ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>* engine,
                                  ECSEngine::SceneView<Components...>* scene) override {
-        // Only a new press counts, so holding E down grabs one banana, not one every frame.
+        // Only a new press counts, so holding E grabs one banana.
         bool eIsDown = engine->GetKeys()[ECSEngine::Key::E];
         bool pressed = eIsDown && !mEWasDown;
         mEWasDown = eIsDown;
@@ -50,15 +47,13 @@ public:
                                  .textureID) != mBananaPictures.end();
         };
 
-        // Every banana loses its outline; the one in reach gets it back below.
         for (auto& other : em) {
             if (isBanana(other.GetID())) {
                 em.template GetComponent<ECSEngine::SpriteComponent>(other.GetID()).shaderName = "";
             }
         }
 
-        // The spots emptied this frame. Their timers are made after the loop, because making an
-        // entity while looping over the entities can break the loop.
+        // Timers are made after the loop; creating an entity while iterating can break it.
         std::vector<ECSEngine::EntityID> emptied;
         for (auto& e : em) {
             auto id = e.GetID();
@@ -88,7 +83,7 @@ public:
                 const auto& sprite =
                     em.template GetComponent<ECSEngine::SpriteComponent>(oid);
 
-                // A banana's centre is half its picture's width and height in from its top-left.
+                // A banana's location is its picture's top-left, so add half its size.
                 const auto& b = em.template GetComponent<ECSEngine::LocationComponent>(oid).loc;
                 float dx = b.x + sprite.bounds.width / 2.0f - x;
                 float dy = b.y + sprite.bounds.height / 2.0f - y;
@@ -109,7 +104,6 @@ public:
             }
         }
 
-        // Each grab starts its own wait for a new banana.
         for (auto spot : emptied) {
             ECSEngine::EntityID timer = em.CreateEntity("banana timer");
             em.AddComponent(timer, BananaTimerComponent{kBananaRespawnSeconds, spot});
