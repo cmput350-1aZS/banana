@@ -16,6 +16,7 @@
 #include "BananaBagComponent.h"
 #include "CatchSystem.h"
 #include "ChaseDustSystem.h"
+#include "DashAfterimageSystem.h"
 #include "BananaProjectileComponent.h"
 #include "BananaProjectileSystem.h"
 #include "BananaRespawnSystem.h"
@@ -503,10 +504,18 @@ std::vector<BananaSpot> LoadBananaSpots(
 
 // Player walking speed, in px/s.
 const float kWalkSpeed = 300;
+const float kDashSpeed = 1100;        // Player dash speed, in px/s.
+const int kDashFrames = 15;           // Frames a dash lasts.
+const int kDashCooldownFrames = 180;  // Frames from one dash to the next (3 s at 60 fps).
+
+// One step in each FacingComponent direction: down, left, right, up, up-left, up-right,
+// down-left, down-right.
+const ECSEngine::Point2D kFacingDirections[8] = {{0, 1},   {-1, 0}, {1, 0},  {0, -1},
+                                                 {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
 
 // Sets the velocity and facing of every entity with an InputComponent and a MovementComponent from
-// WASD or the arrow keys. MovementSystem applies the velocity. KeyboardSystem must run before it,
-// because it fills in keydown.
+// WASD or the arrow keys, and starts a dash on a fresh Space press. MovementSystem applies the
+// velocity. KeyboardSystem must run before it, because it fills in keydown.
 template <typename... Components>
 class TopDownInputSystem : public ECSEngine::System<Components...> {
 public:
@@ -526,17 +535,45 @@ public:
                 continue;
             }
 
-            const auto& keys = em.template GetComponent<ECSEngine::InputComponent>(id).keydown;
+            auto& input = em.template GetComponent<ECSEngine::InputComponent>(id);
+            const auto& keys = input.keydown;
             auto& velocity = em.template GetComponent<ECSEngine::MovementComponent>(id).velocity;
 
-            // Rebuilt from the held keys every frame. Diagonals come out about 1.4x faster than
-            // straight; dividing by the vector length would fix it.
-            velocity = {0, 0};
-            if (keys[ECSEngine::Key::D] || keys[ECSEngine::Key::Right]) velocity.x += kWalkSpeed;
-            if (keys[ECSEngine::Key::A] || keys[ECSEngine::Key::Left]) velocity.x -= kWalkSpeed;
-            // Screen y points down.
-            if (keys[ECSEngine::Key::S] || keys[ECSEngine::Key::Down]) velocity.y += kWalkSpeed;
-            if (keys[ECSEngine::Key::W] || keys[ECSEngine::Key::Up]) velocity.y -= kWalkSpeed;
+            // During a dash the dash velocity is kept, so walking must not overwrite it.
+            bool dashing = input.lastDash < kDashFrames;
+            if (!dashing) {
+                // Rebuilt from the held keys every frame. Diagonals come out about 1.4x faster
+                // than straight; dividing by the vector length would fix it.
+                velocity = {0, 0};
+                if (keys[ECSEngine::Key::D] || keys[ECSEngine::Key::Right]) velocity.x += kWalkSpeed;
+                if (keys[ECSEngine::Key::A] || keys[ECSEngine::Key::Left]) velocity.x -= kWalkSpeed;
+                // Screen y points down.
+                if (keys[ECSEngine::Key::S] || keys[ECSEngine::Key::Down])
+                    velocity.y += kWalkSpeed;
+                if (keys[ECSEngine::Key::W] || keys[ECSEngine::Key::Up]) velocity.y -= kWalkSpeed;
+            }
+
+            input.lastDash += 1;
+            bool spaceJustPressed =
+                keys[ECSEngine::Key::Space] && !input.lastKeydown[ECSEngine::Key::Space];
+            if (spaceJustPressed && input.lastDash >= kDashCooldownFrames) {
+                // Dash the way the keys point; with none held, the way the player faces.
+                ECSEngine::Point2D direction = velocity;
+                if (direction.x == 0 && direction.y == 0) {
+                    int facingNow = 0;
+                    if (em.template HasComponent<ECSEngine::FacingComponent>(id)) {
+                        facingNow = em.template GetComponent<ECSEngine::FacingComponent>(id).facing;
+                    }
+                    direction = kFacingDirections[facingNow];
+                }
+                // Dividing by the length gives every direction, diagonals too, the same speed.
+                float length = std::hypot(direction.x, direction.y);
+                velocity = {direction.x / length * kDashSpeed, direction.y / length * kDashSpeed};
+                input.lastDash = 0;
+            }
+
+            // Must stay after the checks above, which compare against last frame's keys.
+            input.lastKeydown = input.keydown;
 
             // Facing numbers are FacingComponent's; with no key held the last facing is kept.
             if (!em.template HasComponent<ECSEngine::FacingComponent>(id)) {
@@ -1035,6 +1072,7 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
 
     scene->GetShaderManager().RegisterShader(gResourcePath + "hit.frag", "hit");
     scene->GetShaderManager().RegisterShader(gResourcePath + "outline.frag", "outline");
+    scene->GetShaderManager().RegisterShader(gResourcePath + "ghost.frag", "ghost");
     // The outline shader samples one atlas pixel away; the atlas size is fixed, so set it once.
     sf::Vector2u atlasSize = engine.GetSpriteManager().GetTexture().getSize();
     scene->GetShaderManager().GetShader("outline")->setUniform(
@@ -1111,7 +1149,10 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     playerSprite.isPlayer = true;
     em.AddComponent(player, playerSprite);
     em.AddComponent(player, playerFacing);
-    em.AddComponent(player, ECSEngine::InputComponent(player));
+    ECSEngine::InputComponent playerInput(player);
+    // As if the last dash was long ago, so the run doesn't start mid-dash or on cooldown.
+    playerInput.lastDash = kDashCooldownFrames;
+    em.AddComponent(player, playerInput);
     // The box covers only the feet (bottom 28 px, centred), so the head may overlap the shelf
     // behind it in the top-down view. 44 px wide fits the 64 px aisles.
     ECSEngine::CollisionComponent playerBox;
@@ -1280,6 +1321,8 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
 
     systems.AddSystem(std::make_unique<ECSEngine::KeyboardSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<TopDownInputSystem<COMPONENTS>>());
+    // Afterimages behind a dash; before MovementSystem, so the trail starts at the dash start.
+    systems.AddSystem(std::make_unique<DashAfterimageSystem<COMPONENTS>>(kDashFrames));
     systems.AddSystem(std::make_unique<ECSEngine::FacingSystem<COMPONENTS>>());
 
     // throw bananas in the direction the player is facing
