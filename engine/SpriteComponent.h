@@ -32,6 +32,8 @@ public:
 
     // 1.0 means the sprite moves with the world; smaller values move more slowly.
     float parallaxFactor = 1.0f;
+    // true applies parallax sideways only, so scenery behind windows stays inside the frames.
+    bool parallaxXOnly = false;
 
     // used by SpriteSystem to keep the player behind hanging signs.
     bool isPlayer = false;

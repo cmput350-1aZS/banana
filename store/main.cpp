@@ -1009,26 +1009,28 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     auto scene = engine.MakeScene();
     auto& em = scene->GetEntityManager();
 
-    // the outside scenery is drawn behind the store
-    ECSEngine::SpriteID windowPicture =
-        RegisterTextureOnce(engine, 
-            gResourcePath + "Window.png",
-            ECSEngine::Rect{{0, 0}, 2048, 256});
+    // The outside scenery is drawn behind the store as two strips of Window.png. The far skyline
+    // moves slower than the street just outside, giving two parallax layers. Both are layer 0;
+    // the street is made second so it is drawn over the skyline.
+    const std::array<ECSEngine::Rect, 2> sceneryRects = {
+        ECSEngine::Rect{{0, 0}, 2048, 152},   // sky and skyline
+        ECSEngine::Rect{{0, 152}, 2048, 104}  // road and sidewalk
+    };
+    const std::array<float, 2> sceneryFactors = {0.1f, 0.4f};
 
-    ECSEngine::EntityID windowBackground =
-        em.CreateEntity("window background");
+    for (std::size_t i = 0; i < sceneryRects.size(); i++) {
+        ECSEngine::SpriteID sceneryPicture =
+            RegisterTextureOnce(engine, gResourcePath + "Window.png", sceneryRects[i]);
 
-    em.AddComponent(windowBackground, ECSEngine::LocationComponent{{0, 0}});
+        ECSEngine::EntityID scenery = em.CreateEntity("outside scenery");
+        em.AddComponent(scenery, ECSEngine::LocationComponent{{0, 0}});
 
-    ECSEngine::SpriteComponent windowSprite(
-        windowPicture,
-        ECSEngine::Rect{{0, 0}, 2048, 256},
-        true,
-        0);
+        ECSEngine::SpriteComponent scenerySprite(sceneryPicture, sceneryRects[i], true, 0);
+        scenerySprite.parallaxFactor = sceneryFactors[i];
+        scenerySprite.parallaxXOnly = true;
 
-    windowSprite.parallaxFactor = 0.2f;
-
-    em.AddComponent(windowBackground, windowSprite);
+        em.AddComponent(scenery, scenerySprite);
+    }
 
     scene->GetShaderManager().RegisterShader(gResourcePath + "angry.frag", "angry");
     scene->GetShaderManager().RegisterShader(gResourcePath + "outline.frag", "outline");

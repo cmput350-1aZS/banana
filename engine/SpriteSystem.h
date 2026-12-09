@@ -146,9 +146,11 @@ public:
                     (cameraCenter.x - mReferenceCamera.x) *
                     (1.0f - spriteComponent.parallaxFactor);
 
-                drawPosition.y +=
-                    (cameraCenter.y - mReferenceCamera.y) *
-                    (1.0f - spriteComponent.parallaxFactor);
+                if (!spriteComponent.parallaxXOnly) {
+                    drawPosition.y +=
+                        (cameraCenter.y - mReferenceCamera.y) *
+                        (1.0f - spriteComponent.parallaxFactor);
+                }
 
                 drawPosition = windowManager.WorldToWindow(drawPosition);
             }
