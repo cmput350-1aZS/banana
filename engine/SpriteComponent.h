@@ -39,6 +39,10 @@ public:
     bool isPlayer = false;
     bool isParallaxSign = false;
     bool isCollectibleBanana = false;
+    // false skips drawing; the entity keeps running as usual.
+    bool visible = true;
+    // Drawn after every depth-sorted world sprite, so nothing in the store can cover it.
+    bool onTop = false;
 };
 
 }  // namespace ECSEngine

@@ -58,6 +58,7 @@ public:
         std::vector<EntityID> backgroundSprites;
         std::vector<EntityID> foregroundSprites;
         std::vector<EntityID> collectibleBananas;
+        std::vector<EntityID> onTopSprites;
         std::vector<EntityID> signSprites;
         std::vector<EntityID> screenSprites;
 
@@ -69,8 +70,13 @@ public:
 
             const auto& spriteComponent = entities.template GetComponent<SpriteComponent>(id);
 
+            if (!spriteComponent.visible) {
+                continue;
+            }
             if (!spriteComponent.worldSpace) {
                 screenSprites.push_back(id);
+            } else if (spriteComponent.onTop) {
+                onTopSprites.push_back(id);
             } else if (spriteComponent.layer < 10) {
                 // Low layers are fixed background passes, such as the outside scenery and floor.
                 backgroundSprites.push_back(id);
@@ -259,6 +265,11 @@ public:
 
         // draw collectible bananas above furniture
         for (EntityID id : collectibleBananas) {
+            appendSprite(id);
+        }
+
+        // On-top sprites (an employee's chase mark) go above everything in the store.
+        for (EntityID id : onTopSprites) {
             appendSprite(id);
         }
 

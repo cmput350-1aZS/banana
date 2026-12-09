@@ -1209,6 +1209,9 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
         gResourcePath + "vision-cone.png", ECSEngine::Rect{{0, 0}, 640, 640});
     ECSEngine::SpriteID starPicture = RegisterTextureOnce(engine,
         gResourcePath + "star.png", ECSEngine::Rect{{0, 0}, 16, 16});
+    // The red "!" above an employee that is chasing the player.
+    ECSEngine::SpriteID markPicture = RegisterTextureOnce(engine,
+        gResourcePath + "exclaim.png", ECSEngine::Rect{{0, 0}, 12, 28});
 
     // The HUD is fixed to the screen (worldSpace false). Layer 250 is above the whole store; the
     // slots, hearts and digits go on 251, above the panel.
@@ -1292,7 +1295,7 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     systems.AddSystem(std::make_unique<ShopperSpawnSystem<COMPONENTS>>(shopperLooks, 10));
     // Employees enter at the staff door (layer 10).
     systems.AddSystem(std::make_unique<EmployeeSpawnSystem<COMPONENTS>>(employeeLook, 10,
-                                                                        conePicture));
+                                                                        conePicture, markPicture));
     // Picks who chases the player and routes them to it; before WalkSystem, which walks the routes.
     systems.AddSystem(std::make_unique<EmployeeChaseSystem<COMPONENTS>>(grid));
     // Counts stuns down; before WalkSystem, so a walker moves on the frame its stun ends.

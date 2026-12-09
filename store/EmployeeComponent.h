@@ -21,4 +21,6 @@ struct EmployeeComponent {
     float lostFor = 0;  // s since it last saw the player
     // Sight cone entity, made by EmployeeSpawnSystem and moved by VisionConeSystem.
     ECSEngine::EntityID cone = 0;
+    // Red "!" above the head, made by EmployeeSpawnSystem; VisionConeSystem shows it while chasing.
+    ECSEngine::EntityID mark = 0;
 };

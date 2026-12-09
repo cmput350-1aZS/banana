@@ -8,8 +8,9 @@
 #include "LocationComponent.h"
 #include "SpriteComponent.h"
 
-// Keeps each employee's sight cone on the employee, turned the way it faces. Drawing only:
-// EmployeeChaseSystem works out what an employee sees. Runs after MovementSystem.
+// Keeps each employee's sight cone on the employee, turned the way it faces, and its "!" above
+// its head, shown only while chasing. Drawing only: EmployeeChaseSystem works out what an
+// employee sees. Runs after MovementSystem.
 template <typename... Components>
 class VisionConeSystem : public ECSEngine::System<Components...> {
 public:
@@ -32,14 +33,23 @@ public:
                 !em.template HasComponent<ECSEngine::FacingComponent>(id)) {
                 continue;
             }
-            ECSEngine::EntityID cone = em.template GetComponent<EmployeeComponent>(id).cone;
+            const auto& employee = em.template GetComponent<EmployeeComponent>(id);
+            const auto& loc = em.template GetComponent<ECSEngine::LocationComponent>(id).loc;
+            if (em.IsValid(employee.mark) &&
+                em.template HasComponent<ECSEngine::LocationComponent>(employee.mark) &&
+                em.template HasComponent<ECSEngine::SpriteComponent>(employee.mark)) {
+                em.template GetComponent<ECSEngine::LocationComponent>(employee.mark).loc = loc;
+                em.template GetComponent<ECSEngine::SpriteComponent>(employee.mark).visible =
+                    employee.chasing;
+            }
+
+            ECSEngine::EntityID cone = employee.cone;
             if (!em.IsValid(cone) ||
                 !em.template HasComponent<ECSEngine::LocationComponent>(cone) ||
                 !em.template HasComponent<ECSEngine::SpriteComponent>(cone)) {
                 continue;
             }
-            em.template GetComponent<ECSEngine::LocationComponent>(cone).loc =
-                em.template GetComponent<ECSEngine::LocationComponent>(id).loc;
+            em.template GetComponent<ECSEngine::LocationComponent>(cone).loc = loc;
             int facing = em.template GetComponent<ECSEngine::FacingComponent>(id).facing;
             em.template GetComponent<ECSEngine::SpriteComponent>(cone).rotation = kTurn[facing];
         }
