@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <vector>
 
-#include "AngryComponent.h"
 #include "BananaProjectileComponent.h"
 #include "CollisionComponent.h"
 #include "ParticleSystem.h"
@@ -173,10 +172,10 @@ public:
 
             // Shoppers and employees have no collision box, so test the banana's square against
             // each one's picture rectangle. A banana moves far less than a person's width per
-            // frame, so testing its current position can't skip past one. A hit stuns and turns
-            // them angry; a stunned person is skipped. A shopper hit scores 2, an employee 3.
+            // frame, so testing its current position can't skip past one. A hit stuns them and
+            // makes them blink red; a stunned person is skipped. A shopper hit scores 2, an
+            // employee 3.
             constexpr float kHitStunSeconds = 2.0f;
-            constexpr float kAngrySeconds = 5.0f;
             int points = 0;  // what this banana's hit is worth; 0 means no hit yet
 
             for (auto& other : em) {
@@ -204,16 +203,9 @@ public:
                     // Stars come out of the head: 40 px above the middle of the picture.
                     starBursts.push_back({personLocation.loc.x, personLocation.loc.y - 40.0f});
                     em.AddComponent(otherId, ECSEngine::StunComponent{kHitStunSeconds});
-                    // A second hit while angry restarts the timer: adding another AngryComponent
-                    // would lose the first one's storage slot.
+                    // HitBlinkSystem takes the blink off when the stun ends.
                     em.template GetComponent<ECSEngine::SpriteComponent>(otherId).shaderName =
-                        "angry";
-                    if (em.template HasComponent<AngryComponent>(otherId)) {
-                        em.template GetComponent<AngryComponent>(otherId).secondsLeft =
-                            kAngrySeconds;
-                    } else {
-                        em.AddComponent(otherId, AngryComponent{kAngrySeconds});
-                    }
+                        "hit";
                     points = employee ? 3 : 2;
                     break;
                 }

@@ -13,8 +13,6 @@
 #include <vector>
 #include <array>
 
-#include "AngryComponent.h"
-#include "AngrySystem.h"
 #include "BananaBagComponent.h"
 #include "CatchSystem.h"
 #include "BananaProjectileComponent.h"
@@ -34,6 +32,7 @@
 #include "FacingComponent.h"
 #include "FacingSystem.h"
 #include "GrabSystem.h"
+#include "HitBlinkSystem.h"
 #include "GravityComponent.h"
 #include "GravitySystem.h"
 #include "HudSystem.h"
@@ -50,6 +49,7 @@
 #include "RunComponent.h"
 #include "ScoreComponent.h"
 #include "ScoreSystem.h"
+#include "ShaderClockSystem.h"
 #include "ShopperComponent.h"
 #include "ShopperSpawnSystem.h"
 #include "ParticleComponent.h"
@@ -81,7 +81,7 @@ bool gReturnToMainMenu = false;
         ECSEngine::CameraShake, ECSEngine::ScoreComponent, ECSEngine::RespawnComponent,        \
         BananaBagComponent, BananaTimerComponent, ECSEngine::FacingComponent,                  \
         ECSEngine::BananaProjectileComponent, ShopperComponent, WalkerComponent, EmployeeComponent, \
-        ECSEngine::StunComponent, RunComponent, ECSEngine::ParticleComponent, AngryComponent
+        ECSEngine::StunComponent, RunComponent, ECSEngine::ParticleComponent
 using Engine = ECSEngine::ECSEngine<COMPONENTS>;
 
 ECSEngine::SpriteID RegisterTextureOnce(
@@ -1032,7 +1032,7 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
         em.AddComponent(scenery, scenerySprite);
     }
 
-    scene->GetShaderManager().RegisterShader(gResourcePath + "angry.frag", "angry");
+    scene->GetShaderManager().RegisterShader(gResourcePath + "hit.frag", "hit");
     scene->GetShaderManager().RegisterShader(gResourcePath + "outline.frag", "outline");
     // The outline shader samples one atlas pixel away; the atlas size is fixed, so set it once.
     sf::Vector2u atlasSize = engine.GetSpriteManager().GetTexture().getSize();
@@ -1309,7 +1309,10 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     // update thrown bananas (spin them and remove them after their lifetime)
     systems.AddSystem(std::make_unique<BananaProjectileSystem<COMPONENTS>>(starPicture));
     systems.AddSystem(std::make_unique<ECSEngine::ParticleSystem<COMPONENTS>>());
-    systems.AddSystem(std::make_unique<AngrySystem<COMPONENTS>>());
+    // Ends the red hit blink; after StunSystem, so it sees this frame's ended stuns.
+    systems.AddSystem(std::make_unique<HitBlinkSystem<COMPONENTS>>());
+    // Sends the time to the blinking shaders; before SpriteSystem draws with them.
+    systems.AddSystem(std::make_unique<ShaderClockSystem<COMPONENTS>>());
 
     // update camera after player movement and collision
     systems.AddSystem(std::make_unique<ECSEngine::CameraSystem<COMPONENTS>>());
