@@ -206,7 +206,7 @@ public:
                     // HitBlinkSystem takes the blink off when the stun ends.
                     em.template GetComponent<ECSEngine::SpriteComponent>(otherId).shaderName =
                         "hit";
-                    points = employee ? 3 : 2;
+                    points = employee ? 3 : 1;
                     break;
                 }
             }
