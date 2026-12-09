@@ -15,6 +15,7 @@
 
 #include "BananaBagComponent.h"
 #include "CatchSystem.h"
+#include "ChaseDustSystem.h"
 #include "BananaProjectileComponent.h"
 #include "BananaProjectileSystem.h"
 #include "BananaRespawnSystem.h"
@@ -1209,6 +1210,9 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
         gResourcePath + "vision-cone.png", ECSEngine::Rect{{0, 0}, 640, 640});
     ECSEngine::SpriteID starPicture = RegisterTextureOnce(engine,
         gResourcePath + "star.png", ECSEngine::Rect{{0, 0}, 16, 16});
+    // The puff a chasing employee kicks up at its feet.
+    ECSEngine::SpriteID dustPicture = RegisterTextureOnce(engine,
+        gResourcePath + "dust.png", ECSEngine::Rect{{0, 0}, 8, 8});
     // The red "!" above an employee that is chasing the player.
     ECSEngine::SpriteID markPicture = RegisterTextureOnce(engine,
         gResourcePath + "exclaim.png", ECSEngine::Rect{{0, 0}, 12, 28});
@@ -1311,6 +1315,8 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
 
     // update thrown bananas (spin them and remove them after their lifetime)
     systems.AddSystem(std::make_unique<BananaProjectileSystem<COMPONENTS>>(starPicture));
+    // Dust at chasing employees' feet; after WalkSystem, so stunned chasers make none.
+    systems.AddSystem(std::make_unique<ChaseDustSystem<COMPONENTS>>(dustPicture));
     systems.AddSystem(std::make_unique<ECSEngine::ParticleSystem<COMPONENTS>>());
     // Ends the red hit blink; after StunSystem, so it sees this frame's ended stuns.
     systems.AddSystem(std::make_unique<HitBlinkSystem<COMPONENTS>>());
