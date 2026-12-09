@@ -46,9 +46,31 @@ SpriteID SpriteManager::RegisterTexture(const std::string& texturePath, const Re
 
     // A Texture can't copy out part of an Image, so cut the sprite into its own Image first.
     // {0, 0} is the corner of piece.
-    sf::Image piece(sf::Vector2u(static_cast<unsigned>(width), static_cast<unsigned>(height)));
+    sf::Vector2u sourceSize = source.getSize();
+
+    if (area.position.x < 0 || area.position.y < 0 ||
+        area.size.x <= 0 || area.size.y <= 0 ||
+        area.position.x + area.size.x > static_cast<int>(sourceSize.x) ||
+        area.position.y + area.size.y > static_cast<int>(sourceSize.y)) {
+
+        throw std::runtime_error(
+            "invalid sprite rectangle in: " + texturePath +
+            "\nsource image size: " +
+            std::to_string(sourceSize.x) + " x " +
+            std::to_string(sourceSize.y) +
+            "\nrequested rectangle: " +
+            std::to_string(area.position.x) + ", " +
+            std::to_string(area.position.y) + ", " +
+            std::to_string(area.size.x) + ", " +
+            std::to_string(area.size.y));
+    }
+
+    sf::Image piece(sf::Vector2u(
+        static_cast<unsigned>(width),
+        static_cast<unsigned>(height)));
+
     if (!piece.copy(source, {0, 0}, area)) {
-        throw std::runtime_error("failed to copy");
+        throw std::runtime_error("failed to copy image: " + texturePath);
     }
 
     // Paste the sprite into the atlas at the next free spot, (mColMinX, mRowMinY).
