@@ -43,7 +43,6 @@
 #include "MovementComponent.h"
 #include "MovementSystem.h"
 #include "NavGrid.h"
-#include "PauseSystem.h"
 #include "RespawnComponent.h"
 #include "ScoreComponent.h"
 #include "ScoreSystem.h"
@@ -229,7 +228,7 @@ void LoadPieces(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene, const s
     }
 }
 // loads pink rectangles from an image and turns them into static collision boxes
-void LoadCollisionImage(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene,
+void LoadCollisionImage(ECSEngine::SceneView<COMPONENTS>& scene,
                         const std::string& path, const std::string& file) {
     sf::Image image;
 
@@ -253,7 +252,6 @@ void LoadCollisionImage(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene,
 
     auto& em = scene.GetEntityManager();
 
-    int loadedCount = 0;
     // find each separate pink rectangle
     for (unsigned int y = 0; y < height; y++) {
         for (unsigned int x = 0; x < width; x++) {
@@ -329,7 +327,6 @@ void LoadCollisionImage(Engine& engine, ECSEngine::SceneView<COMPONENTS>& scene,
             box.collisionBox = ECSEngine::Rect{{0, 0}, rectWidth, rectHeight};
 
             em.AddComponent(obstacle, box);
-            loadedCount++;
         }
     }
 };
@@ -748,7 +745,6 @@ public:
 
         // center the title horizontally and place its top at y = 80
         float scaledWidth = size.x * scale;
-        float scaledHeight = size.y * scale;
 
         mTitleSprite->setPosition({
             (1024.0f - scaledWidth) / 2.0f,
@@ -762,7 +758,7 @@ public:
     }
 
     ECSEngine::tSystemReturn Run(
-        ECSEngine::EngineView<Components...>* engine,
+        ECSEngine::EngineView<Components...>* /*engine*/,
         ECSEngine::SceneView<Components...>* scene) override {
 
         auto window = scene->GetWindowManager().GetWindow();
@@ -943,7 +939,7 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
         em.AddComponent(sign, signSprite);
     }
 
-    LoadCollisionImage(engine, *scene, gResourcePath, "store-collision.png");
+    LoadCollisionImage(*scene, gResourcePath, "store-collision.png");
     NavGrid grid = BuildNavGrid(*scene);
     // The player is the monkey: the 80 x 112 box at column 2, row 1 of characters.png (standing,
     // facing down), drawn at its own 80 x 112 so the pixels stay sharp. It starts just inside
@@ -1076,8 +1072,6 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
             ECSEngine::Rect{{291, 299}, 46, 30})
     };
 
-    // Keep the first banana ID for systems that still use a single banana picture.
-    ECSEngine::SpriteID bananaPicture = bananaPictures[0];
 
     // HUD pictures: an empty banana slot (a faint grey banana, same size as banana.png) and the
     // dark box drawn behind the HUD, sized for 3 slots.
@@ -1085,7 +1079,7 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
         gResourcePath + "banana-ghost.png", ECSEngine::Rect{{0, 0}, 48, 48});
     ECSEngine::SpriteID panelPicture = RegisterTextureOnce(engine, 
         gResourcePath + "hud-panel.png", ECSEngine::Rect{{0, 0}, 136, 100});
-    // banana.png again, under its own ID: GrabSystem treats anything showing bananaPicture as a
+    // banana.png again, under its own ID: GrabSystem treats any bananaPictures ID as a
     // banana to grab, so the HUD's full slots must use a different ID. The HUD needs no outline,
     // so it takes only the 48 x 48 banana inside the border.
     ECSEngine::SpriteID hudBananaPicture = RegisterTextureOnce(engine, 
