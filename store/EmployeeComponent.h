@@ -6,8 +6,9 @@
 const float kEmployeeSpeed = 200;
 // How much the wander speed rises by closing time, in px/s.
 const float kEmployeeSpeedRise = 60;
-// Extra speed while chasing, in px/s. Wander + rise + boost must stay below the player's speed.
-const float kChaseSpeedBoost = 30;
+// Extra speed while chasing, in px/s. Chasers outrun the walking player, so escaping needs the
+// dash or a corner.
+const float kChaseSpeedBoost = 100;
 // How far an employee sees, in px. The drawn sight cone is sized from it too.
 const float kSightRange = 160;
 // Full width of the sight cone, in degrees. assets/vision-cone.png is drawn for this angle.
