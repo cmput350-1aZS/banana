@@ -176,9 +176,9 @@ public:
             // each one's picture rectangle. The banana moves about 8 px a frame and a person is
             // 80 px wide, so testing only where the banana is now cannot skip past one. A hit stuns
             // them; someone already stunned is skipped, so the banana flies past them. A shopper
-            // hit is worth 2 points and turns them angry; an employee hit is worth 3 (riskier).
+            // hit is worth 2 points, an employee hit 3 (riskier); either turns them angry.
             constexpr float kHitStunSeconds = 2.0f;
-            constexpr float kShopperAngrySeconds = 5.0f;
+            constexpr float kAngrySeconds = 5.0f;
             int points = 0;  // what this banana's hit is worth; 0 means no hit yet
 
             for (auto& other : em) {
@@ -206,21 +206,17 @@ public:
                     // Stars come out of the head: 40 px above the middle of the picture.
                     starBursts.push_back({personLocation.loc.x, personLocation.loc.y - 40.0f});
                     em.AddComponent(otherId, ECSEngine::StunComponent{kHitStunSeconds});
-                    if (employee) {
-                        points = 3;
-                        break;
-                    }
                     // Angry: red for 5 s. Hit again while angry, the 5 s start over (adding a
                     // second AngryComponent would lose the first one's storage slot).
                     em.template GetComponent<ECSEngine::SpriteComponent>(otherId).shaderName =
                         "angry";
                     if (em.template HasComponent<AngryComponent>(otherId)) {
                         em.template GetComponent<AngryComponent>(otherId).secondsLeft =
-                            kShopperAngrySeconds;
+                            kAngrySeconds;
                     } else {
-                        em.AddComponent(otherId, AngryComponent{kShopperAngrySeconds});
+                        em.AddComponent(otherId, AngryComponent{kAngrySeconds});
                     }
-                    points = 2;
+                    points = employee ? 3 : 2;
                     break;
                 }
             }
