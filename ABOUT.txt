@@ -1,4 +1,4 @@
-CMPUT 350 - Project 3: Superstore
+CMPUT 350 - Project 3: Monkeying Around
 
 Team members: Sarang Kim, Zifan Li
 
@@ -21,6 +21,33 @@ The game includes separate scenes for the main menu, gameplay, pause
 menu, and game-over screen. The gameplay scene loads the store
 environment, collision information, banana locations, player, NPCs, and
 the systems used during the run.
+
+A run lasts 5 minutes. The player scores points by hitting shoppers (1
+point) and employees (3 points) with thrown bananas. An employee that
+catches the player takes one of 3 lives and sends the player back to the
+entrance. The run ends when time runs out or all lives are lost, and the
+final score is shown on the game-over screen.
+
+Controls:
+  - Main menu: Enter starts the game.
+  - W, A, S, D or the arrow keys: move.
+  - E: grab a banana.
+  - Q: throw a banana in the direction you are facing.
+  - Space: dash (about a 3 second cooldown).
+  - Esc: pause, and Esc again resumes.
+  - Pause menu: Q returns to the main menu.
+  - Game over screen: Enter returns to the main menu.
+  - D: show or hide the collision boxes (debug).
+
+Project layout:
+  - engine/: the ECS engine (entities, components, scenes, resource managers) and the general-purpose systems.
+  - store/: the game itself (main.cpp and the game's own components and systems).
+  - assets/: pictures, maps, shaders and sounds.
+
+Building and running:
+  - Configure with: cmake --preset debug
+  - Build with: cmake --build build
+  - The program is build/store/store (store.exe on Windows). Run it from the build/store folder, because the game loads its files from ../../assets/.
 
 2. WHAT IS IMPLEMENTED
 
@@ -98,6 +125,47 @@ Prepared the artwork as image files and sprite sheets for use by the
 game’s sprite-loading code. - The score digits, heart icons, and
 particle effects were not drawn by Sarang.
 
+Engine, Shaders and Sprite Drawing
+  - The Project 2 engine is split into a scene stack (Scene.h, SystemManager.h), with KeyboardSystem and DebugSystem added and the old systems ported to the scene API.
+  - ShaderManager (engine/ShaderManager.*) gives each sprite its own shader.
+  - SpriteManager packs every picture into one 4096 x 4096 atlas, and SpriteSystem draws all sprites with one vertex array, lowest layer first.
+  - SpriteComponent has an X-only switch. Outside scenery with the switch on slides sideways with the camera and stays put up and down.
+  - The old platformer demo is deleted and the game lives in store/.
+
+Player Movement, Facing and Dash
+  - TopDownInputSystem moves the monkey with WASD in 8 directions, with no gravity.
+  - FacingComponent and FacingSystem (engine/) pick the walking frame from the facing direction and loop the 3 frames.
+  - The player collision box covers the feet only and fits between shelves.
+  - Space dashes in the facing direction at 1100 px/s for 15 frames, then waits about 3 seconds before the next dash. DashAfterimageSystem leaves faded copies of the monkey behind, drawn with ghost.frag.
+
+Bananas
+  - store-bananas.map holds 12 banana spots. E grabs the nearest banana within 128 px (GrabSystem).
+  - BananaBagComponent holds up to 3 bananas and the HUD shows them.
+  - BananaRespawnSystem puts a new banana on a random empty spot 3 seconds after each grab.
+  - The nearest grabbable banana pulses with outline.frag, and ShaderClockSystem gives the shader the elapsed time.
+  - Q throws a banana in the facing direction (BananaThrowSystem). BananaProjectileSystem moves it, stops it at shelves and walls, and handles hits on shoppers and employees.
+
+Shoppers and Route Finding
+  - NavGrid.h builds a 31 x 26 grid of 64 px squares from the static collision boxes. A square is blocked when any box covers it, and routes come from A*.
+  - One WalkSystem walks every shopper and employee along its route, one square at a time, in 4 directions.
+  - ShopperSpawnSystem adds a shopper at the front door after a random wait of 1 to 5 seconds, up to 10 shoppers, each with one of 3 looks. Shoppers wander to random free squares.
+
+Employees
+  - EmployeeSpawnSystem brings employees in through the staff door, one more every 75 seconds, up to 4.
+  - Each employee sees in a cone in front of it, drawn by VisionConeSystem, and shelves block the view.
+  - EmployeeChaseSystem makes an employee chase the player at a higher speed when it sees the player, and it gives up after 3 seconds without a sighting.
+  - A red "!" shows above a chasing employee, and ChaseDustSystem leaves dust behind it.
+  - CatchSystem takes 1 life from the player when an unstunned employee touches the player, then sends the player back to the entrance.
+
+Hit Reactions and Effects
+  - StunComponent and StunSystem (engine/) freeze a shopper or employee for 2 seconds after a banana hit.
+  - ParticleSystem (engine/) shows a star burst on a hit.
+  - HitBlinkSystem blinks the target red with hit.frag until the stun ends.
+
+Score, Lives, Clock and HUD
+  - RunComponent holds the score, the lives (3 at the start) and the time left, and RunClockSystem counts down the 300 second run.
+  - HudSystem draws the score and closing-time digits, a heart for each life and a slot for each banana carried. Every piece is a screen-space sprite on a dark panel.
+
 3. DESIGN DECISIONS AND IMPLEMENTATION DETAILS
 
 [M1] Scene stack - The main menu, gameplay, pause menu, and game-over
@@ -145,6 +213,18 @@ so it can display the result after gameplay ends.
   - The player's facing direction determines the direction in which a banana is thrown.
   - The projectile is updated independently after it is created, keeping throwing separate from player movement.
 
+Engine and game split - General features such as scenes, shaders, stun, particles, facing and sprite layers live in engine/. Rules that belong to this game, like bananas, employees and lives, live in store/. The engine stays reusable and the game chooses what to attach.
+
+Small components, one job per system - Each behaviour is a data-only component plus a system that processes the entities that have it, like StunComponent and StunSystem. A new behaviour is a new system added to the scene and leaves the other systems alone.
+
+One route finder for every NPC - The grid reads the same collision boxes the collision code uses and nothing is typed by hand. Shoppers and employees differ only in how they pick a goal square.
+
+Characters do not block each other - People walk through each other and the game notices the touch, for a catch or a stun. Only shelves and walls block movement, and NPCs cannot trap the player.
+
+Employee sight - An employee chases only when the player is inside its cone with no shelf in between. The player can get away by breaking line of sight or by dashing.
+
+Shaders fed by a clock - ShaderClockSystem writes the elapsed scene time into the shaders. The glow and the afterimages animate, and the sprite code knows nothing about time.
+
 4. IMPLEMENTATION NOTES AND REMAINING WORK
 
 -   The game entry point and scene setup are in main.cpp.
@@ -157,10 +237,8 @@ so it can display the result after gameplay ends.
 -   The menu and game-over screens use screen-space sprites and title
     images.
 -   The final score is displayed using three numeric sprite entities.
--   The exact implementation and tuning of player movement, banana
-    behaviour, shopper behaviour, employee behaviour, and particle
-    effects should be documented by the team member responsible for
-    those systems.
+-   Player movement, banana, shopper, employee, shader and particle
+    behaviour are described in Zifan's entries in sections 2 and 3.
 
 5. TEAM CONTRIBUTIONS
 
@@ -182,12 +260,17 @@ and game objects.
 (Did not create the score digits, heart icons, or particle effects.)
 
 Zifan:
--   
--   
--   
--   
--   
--   
+-   Worked on the engine scenes, ShaderManager, the sprite atlas,
+    one-vertex-array drawing and sprite layers.
+-   Worked on the player, with WASD movement, 8-direction facing, the
+    walk animation and a dash with an afterimage shader.
+-   Worked on the bananas, with spots, grab with a glow shader, a carry
+    limit of 3, respawn, throw and banana hits.
+-   Worked on A* route finding, the shoppers and the shared walking.
+-   Worked on the employees, with spawning, vision cone, chase, catch
+    and lives.
+-   Worked on stun, particles, the hit blink shader, score, the run
+    clock and the HUD.
 
 6. AI USAGE
 
@@ -231,3 +314,47 @@ Code and design assistance
 
 
 ZIFAN
+
+Code and design assistance
+
+  AI assistance was used throughout the game to explain the Project 2 engine and the scene stack, plan each system, help implement some systems, resolve merge conflicts and diagnose compiler output. Every piece has an entry with its file, prompt and comment text in AI-DISCLOSURES.TXT.
+
+  The prompts included requests to:
+    - Explain how Project 2 loaded pictures and maps, and how scenes, components and systems fit together in the scene stack.
+    - Explain compiler errors and warnings and suggest fixes, for example the "'ShaderManager' is not a template" error and the missing-initializer warnings.
+    - Walk me through a step at a time while I typed, such as the shader member lines, the RegisterShader call, the test banana entity and the A* variables.
+    - Plan each system in words first (what component holds the data, what the system does each frame), then help implement it.
+    - Cut the background picture into floor, wall, side and bottom pieces and work out the tile numbers for the map files.
+    - Put the stocked-shelves picture into the store and update the furniture map.
+    - Make the walls, borders and shelves solid and shrink the player's collision box to the feet.
+    - Add the monkey's 8-direction facing and walk animation from the character sheet.
+    - Add banana spots, the E grab, the carry limit, the HUD banana slots, the 3 second respawn and the glow shader on the nearest banana.
+    - Add the Q throw, the banana hit on shoppers and employees, the star burst and the stun.
+    - Build the route-finding grid from the collision boxes, then move from breadth-first search to A* in steps.
+    - Share one walking system between shoppers and employees, and add the shopper spawner with 3 looks.
+    - Add employees in three steps (range, sight cone, shelves blocking sight), then catching, lives and the sight cone picture.
+    - Add the dash, its afterimage shader and the hit blink shader.
+    - Add the score, run clock, lives and HUD digits.
+    - Rewrite the comments in engine/ and store/ into one consistent style.
+    - Resolve merge conflicts after pulling our teammate's work in SpriteComponent.h, SpriteSystem.h and main.cpp.
+
+  Files and areas receiving AI assistance (design and implementation assistance):
+    - Map loading and wall and shelf collision (store/main.cpp).
+    - Bananas (GrabSystem.h, BananaBagComponent.h, BananaRespawnSystem.h, BananaThrowSystem.h, BananaProjectileSystem.h).
+    - Score, lives, clock and HUD (RunComponent.h, RunClockSystem.h, HudSystem.h).
+    - Route finding and shoppers (NavGrid.h with breadth-first search and then A*, WalkSystem.h, ShopperSpawnSystem.h).
+    - Employees (EmployeeSpawnSystem.h, EmployeeChaseSystem.h, VisionConeSystem.h, CatchSystem.h).
+    - Hit reactions, dash and shaders (StunSystem.h, ParticleSystem.h, HitBlinkSystem.h, DashAfterimageSystem.h, ShaderClockSystem.h, the .frag files).
+
+  Files that cannot hold comments
+    - assets/store.map, store-wall.map, store-side.map and store-bottom.map. AI help measured background picture with Python scripts to work out the numbers for the four cut-up maps.
+    - assets/store-furniture.map and assets/grocery-store-stocked.png. AI help laid stock picture over the furniture picture and updated the picture names in the map.
+    - Stand-in pictures made with AI help and scripts, to be replaced by our teammate's art. They are banana-ghost.png, hud-panel.png, hud-digits.png, banana-peel.png, heart.png, heart-empty.png, star.png, dust.png, exclaim.png and vision-cone.png
+
+
+  Reflection
+    - The AI explained the engine and A* in small steps. Going from breadth-first search to A* one line at a time let me type the variables myself and see why a priority queue replaces a plain queue.
+    - Its first answers were wrong more than once. It said shaderName needed no default value, which gave three missing-initializer warnings, and it left out the code that picks a random open square until I pointed that out. The build output and the running game showed what actually worked.
+    - When I asked for bigger pieces, such as the employee systems and the HUD, that was faster than typing them. Those pieces still needed playtesting, and the numbers in them (speeds, sight range, timers) were mine to set after trying them.
+    - The pictures made with scripts are rough and are only stand-ins until our teammate's art replaces them.
+    - The team is responsible for understanding all submitted code and verifying that the final implementation behaves as intended.
