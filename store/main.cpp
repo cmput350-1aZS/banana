@@ -16,6 +16,8 @@
 #include <array>
 
 // These structs must be declared before the system headers below, which name them directly
+#include "AngryComponent.h"
+#include "AngrySystem.h"
 #include "BananaBagComponent.h"
 #include "BananaProjectileComponent.h"
 #include "BananaProjectileSystem.h"
@@ -50,6 +52,10 @@
 #include "ScoreSystem.h"
 #include "ShopperComponent.h"
 #include "ShopperSpawnSystem.h"
+#include "ParticleComponent.h"
+#include "ParticleSystem.h"
+#include "StunComponent.h"
+#include "StunSystem.h"
 #include "WalkSystem.h"
 #include "WalkerComponent.h"
 #include "SpawnComponent.h"
@@ -74,7 +80,7 @@ bool gReturnToMainMenu = false;
         ECSEngine::CameraShake, ECSEngine::ScoreComponent, ECSEngine::RespawnComponent,        \
         BananaBagComponent, BananaTimerComponent, ECSEngine::FacingComponent,                  \
         ECSEngine::BananaProjectileComponent, ShopperComponent, WalkerComponent, EmployeeComponent, \
-        RunComponent
+        ECSEngine::StunComponent, RunComponent, ECSEngine::ParticleComponent, AngryComponent
 using Engine = ECSEngine::ECSEngine<COMPONENTS>;
 
 ECSEngine::SpriteID RegisterTextureOnce(
@@ -1095,6 +1101,9 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
         gResourcePath + "heart.png", ECSEngine::Rect{{0, 0}, 32, 32});
     ECSEngine::SpriteID emptyHeartPicture = RegisterTextureOnce(engine,
         gResourcePath + "heart-empty.png", ECSEngine::Rect{{0, 0}, 32, 32});
+    // The star particle that bursts out of a shopper hit by a banana.
+    ECSEngine::SpriteID starPicture = RegisterTextureOnce(engine,
+        gResourcePath + "star.png", ECSEngine::Rect{{0, 0}, 16, 16});
 
     // The HUD panel: stuck to the screen (worldSpace false) with its top-left corner at window
     // pixel (8, 6). Layer 250 draws it above the whole store; the banana slots go on 251, above it.
@@ -1183,13 +1192,19 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     // Shoppers come in at the door (layer 10, like the player). They get no CollisionComponent:
     // they only walk routes over open squares, so they never need pushing out of a shelf.
     systems.AddSystem(std::make_unique<ShopperSpawnSystem<COMPONENTS>>(shopperLooks, 10));
+    // Counts stuns down; before WalkSystem, so a walker moves on the frame its stun ends.
+    systems.AddSystem(std::make_unique<ECSEngine::StunSystem<COMPONENTS>>());
     // Sets every walker's velocity (shoppers and employees), so it runs before MovementSystem.
     systems.AddSystem(std::make_unique<WalkSystem<COMPONENTS>>(grid));
     systems.AddSystem(std::make_unique<ECSEngine::MovementSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::CollisionSystem<COMPONENTS>>());
 
     // update thrown bananas (spin them and remove them after their lifetime)
-    systems.AddSystem(std::make_unique<BananaProjectileSystem<COMPONENTS>>());
+    systems.AddSystem(std::make_unique<BananaProjectileSystem<COMPONENTS>>(starPicture));
+    // Removes particles whose time is up.
+    systems.AddSystem(std::make_unique<ECSEngine::ParticleSystem<COMPONENTS>>());
+    // Counts angry shoppers down and takes the red off when the 5 s are up.
+    systems.AddSystem(std::make_unique<AngrySystem<COMPONENTS>>());
 
     // update camera after player movement and collision
     systems.AddSystem(std::make_unique<ECSEngine::CameraSystem<COMPONENTS>>());

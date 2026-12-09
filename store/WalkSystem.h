@@ -9,6 +9,7 @@
 #include "LocationComponent.h"
 #include "MovementComponent.h"
 #include "NavGrid.h"
+#include "StunComponent.h"
 #include "WalkerComponent.h"
 
 // How far below a character's location (the middle of its picture) its feet are, in pixels.
@@ -45,6 +46,10 @@ public:
             auto& loc = em.template GetComponent<ECSEngine::LocationComponent>(id).loc;
             auto& velocity = em.template GetComponent<ECSEngine::MovementComponent>(id).velocity;
             velocity = {0, 0};
+            // A stunned walker stands still and keeps its route for when the stun ends.
+            if (em.template HasComponent<ECSEngine::StunComponent>(id)) {
+                continue;
+            }
             float reach = walker.speed * frameTime;  // pixels this walker walks this frame
 
             // Route used up (or never made): pick a new goal and get a route from here to it.
