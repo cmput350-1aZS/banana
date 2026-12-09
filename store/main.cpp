@@ -19,6 +19,7 @@
 #include "AngryComponent.h"
 #include "AngrySystem.h"
 #include "BananaBagComponent.h"
+#include "CatchSystem.h"
 #include "BananaProjectileComponent.h"
 #include "BananaProjectileSystem.h"
 #include "BananaRespawnSystem.h"
@@ -28,7 +29,9 @@
 #include "CollisionComponent.h"
 #include "CollisionLateSystem.h"
 #include "CollisionSystem.h"
+#include "EmployeeChaseSystem.h"
 #include "EmployeeComponent.h"
+#include "EmployeeSpawnSystem.h"
 #include "ECSEngine.h"
 #include "EntityManager.h"
 #include "FacingComponent.h"
@@ -56,6 +59,7 @@
 #include "ParticleSystem.h"
 #include "StunComponent.h"
 #include "StunSystem.h"
+#include "VisionConeSystem.h"
 #include "WalkSystem.h"
 #include "WalkerComponent.h"
 #include "SpawnComponent.h"
@@ -957,7 +961,7 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     // (layer 0). MovementComponent holds its velocity and InputComponent makes it listen to the
     // keyboard.
     ECSEngine::EntityID player = em.CreateEntity("player");
-    em.AddComponent(player, ECSEngine::LocationComponent{{940, 256}});
+    em.AddComponent(player, ECSEngine::LocationComponent{kEntrance});
     em.AddComponent(player, ECSEngine::MovementComponent{{0, 0}});
     // The monkey's 3 walking pictures for each of the 8 directions (see FacingComponent for the
     // order). Spots 0-3 start at column 1 of the sheet (x = 0), spots 4-7 at column 4 (x = 240);
@@ -1017,27 +1021,6 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     std::array<ECSEngine::FacingComponent, 3> shopperLooks{personLooks[0], personLooks[1],
                                                            personLooks[2]};
     const ECSEngine::FacingComponent& employeeLook = personLooks[3];
-
-    // The 4 employees, already in the store, one per quarter: top-left, top-right, bottom-left,
-    // bottom-right, as (column, row) squares. Their feet go in the middle of the square, so the
-    // location (the middle of the picture) is kFeetBelow higher. Like shoppers they have no
-    // CollisionComponent and wander random routes; their facing starts down, standing.
-    const int employeeSquares[4][2] = {{5, 6}, {24, 9}, {8, 20}, {24, 22}};
-    for (const auto& square : employeeSquares) {
-        int position = square[1] * grid.cols + square[0];
-        ECSEngine::EntityID employee = em.CreateEntity("employee");
-        em.AddComponent(employee, ECSEngine::LocationComponent{
-                                      {grid.MiddleX(position), grid.MiddleY(position) - kFeetBelow}});
-        em.AddComponent(employee, ECSEngine::MovementComponent{{0, 0}});
-        em.AddComponent(employee, ECSEngine::SpriteComponent(employeeLook.pictures[0][1],
-                                                             ECSEngine::Rect{{-40, -56}, 80, 112},
-                                                             true, 10));
-        em.AddComponent(employee, employeeLook);
-        WalkerComponent walker;
-        walker.speed = kEmployeeSpeed;
-        em.AddComponent(employee, walker);
-        em.AddComponent(employee, EmployeeComponent{});
-    }
 
     // create camera entity
     ECSEngine::EntityID cameraEntity = em.CreateEntity("camera");
@@ -1101,6 +1084,10 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
         gResourcePath + "heart.png", ECSEngine::Rect{{0, 0}, 32, 32});
     ECSEngine::SpriteID emptyHeartPicture = RegisterTextureOnce(engine,
         gResourcePath + "heart-empty.png", ECSEngine::Rect{{0, 0}, 32, 32});
+    // An employee's sight cone: a see-through 90-degree wedge, 320 px long, pointing right from
+    // the middle of a 640 x 640 picture. VisionConeSystem turns it the way the employee faces.
+    ECSEngine::SpriteID conePicture = RegisterTextureOnce(engine,
+        gResourcePath + "vision-cone.png", ECSEngine::Rect{{0, 0}, 640, 640});
     // The star particle that bursts out of a shopper hit by a banana.
     ECSEngine::SpriteID starPicture = RegisterTextureOnce(engine,
         gResourcePath + "star.png", ECSEngine::Rect{{0, 0}, 16, 16});
@@ -1192,12 +1179,23 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     // Shoppers come in at the door (layer 10, like the player). They get no CollisionComponent:
     // they only walk routes over open squares, so they never need pushing out of a shelf.
     systems.AddSystem(std::make_unique<ShopperSpawnSystem<COMPONENTS>>(shopperLooks, 10));
+    // Employees come in at the staff door, one now and one more every 75 s up to 4 (layer 10).
+    systems.AddSystem(std::make_unique<EmployeeSpawnSystem<COMPONENTS>>(employeeLook, 10,
+                                                                        conePicture));
+    // Decides who chases the player and gives chasers routes to the player; before WalkSystem,
+    // which walks those routes.
+    systems.AddSystem(std::make_unique<EmployeeChaseSystem<COMPONENTS>>(grid));
     // Counts stuns down; before WalkSystem, so a walker moves on the frame its stun ends.
     systems.AddSystem(std::make_unique<ECSEngine::StunSystem<COMPONENTS>>());
     // Sets every walker's velocity (shoppers and employees), so it runs before MovementSystem.
     systems.AddSystem(std::make_unique<WalkSystem<COMPONENTS>>(grid));
     systems.AddSystem(std::make_unique<ECSEngine::MovementSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::CollisionSystem<COMPONENTS>>());
+    // Employees catch the player; after MovementSystem and CollisionSystem, so it compares
+    // where everyone ended up this frame.
+    systems.AddSystem(std::make_unique<CatchSystem<COMPONENTS>>());
+    // Moves and turns the employees' sight cones; after MovementSystem, so they keep up.
+    systems.AddSystem(std::make_unique<VisionConeSystem<COMPONENTS>>());
 
     // update thrown bananas (spin them and remove them after their lifetime)
     systems.AddSystem(std::make_unique<BananaProjectileSystem<COMPONENTS>>(starPicture));

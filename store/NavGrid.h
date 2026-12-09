@@ -42,6 +42,26 @@ struct NavGrid {
         return open[pick(random)];
     }
 
+    // Whether nothing blocks the straight line from (x0, y0) to (x1, y1), two floor pixels. It
+    // puts a check point every half square (32 px) along the line and asks whether its square is
+    // blocked. Half a square apart, the points can't step over a whole blocked square. The two
+    // end squares are skipped: a square only partly covered by a shelf is blocked, yet a
+    // character can still stand in its open part, and it shouldn't hide them.
+    bool LineClear(float x0, float y0, float x1, float y1) const {
+        float length = std::hypot(x1 - x0, y1 - y0);
+        int startSquare = SquareAt(x0, y0);
+        int endSquare = SquareAt(x1, y1);
+        int points = static_cast<int>(length / (tile / 2));
+        for (int i = 1; i <= points; i++) {
+            float along = i * (tile / 2) / length;  // how far along the line, 0 to 1
+            int square = SquareAt(x0 + (x1 - x0) * along, y0 + (y1 - y0) * along);
+            if (square != startSquare && square != endSquare && blocked[square]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // The shortest route from square start to square goal (positions in blocked), found with A*.
     // Each reached square gets a score f = g + h: g is the steps taken from start, h is a guess
     // of the steps left (columns apart + rows apart, ignoring shelves, so it never guesses too
