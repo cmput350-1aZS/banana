@@ -22,12 +22,15 @@ enum tSceneReturn { kSceneContinue, kSceneDone };
 template <typename... Components>
 class SceneView {
 public:
+    virtual ~SceneView() = default;
+
     virtual EntityManager<Components...>& GetEntityManager() = 0;
     virtual WindowManager& GetWindowManager() = 0;
     virtual SystemManager<Components...>& GetSystemManager() = 0;
     virtual ShaderManager& GetShaderManager() = 0;
     /** @brief Runs every system of this scene once; kSceneDone if a system asked to exit. */
     virtual tSceneReturn DoOneFrame(EngineView<Components...>* engine) = 0;
+    
 };
 
 /**
@@ -39,6 +42,7 @@ public:
 template <typename... Components>
 class ECSScene : public SceneView<Components...> {
 public:
+    ~ECSScene() override = default;
     EntityManager<Components...>& GetEntityManager() override { return mEntityManager; }
     WindowManager& GetWindowManager() override { return mWindowManager; }
     SystemManager<Components...>& GetSystemManager() override { return mSystemManager; }
