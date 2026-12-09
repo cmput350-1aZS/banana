@@ -713,6 +713,97 @@ private:
 };
 
 template <typename... Components>
+class GameOverSystem : public ECSEngine::System<Components...> {
+public:
+    explicit GameOverSystem(
+        Engine& gameEngine,
+        std::shared_ptr<ECSEngine::SceneView<Components...>> mainMenuScene)
+        : mGameEngine(&gameEngine), mMainMenuScene(mainMenuScene) {}
+
+    const std::string& GetName() const override {
+        static const std::string name("GameOverSystem");
+        return name;
+    }
+
+    ECSEngine::tSystemReturn Run(
+        ECSEngine::EngineView<Components...>* engine,
+        ECSEngine::SceneView<Components...>* scene) override {
+
+        if (mGameOver) {
+            return ECSEngine::kContinue;
+        }
+
+        auto& em = scene->GetEntityManager();
+
+        for (auto& e : em) {
+            auto id = e.GetID();
+
+            if (!em.IsValid(id) || !em.template HasComponent<RunComponent>(id)) {
+                continue;
+            }
+
+            const auto& run = em.template GetComponent<RunComponent>(id);
+
+            if (run.lives <= 0 || run.timeLeft <= 0.0f) {
+                mGameOver = true;
+
+                auto gameOverScene = CreateGameOverScene(
+                    *mGameEngine, run.score, mMainMenuScene);
+
+                engine->AddScene(gameOverScene);
+                break;
+            }
+        }
+
+        return ECSEngine::kContinue;
+    }
+
+private:
+    Engine* mGameEngine;
+    std::shared_ptr<ECSEngine::SceneView<Components...>> mMainMenuScene;
+    bool mGameOver = false;
+};
+
+template <typename... Components>
+class GameOverMenuSystem : public ECSEngine::System<Components...> {
+public:
+    explicit GameOverMenuSystem(
+        std::shared_ptr<ECSEngine::SceneView<Components...>> mainMenuScene)
+        : mMainMenuScene(mainMenuScene) {}
+
+    const std::string& GetName() const override {
+        static const std::string name("GameOverMenuSystem");
+        return name;
+    }
+
+    ECSEngine::tSystemReturn Run(
+        ECSEngine::EngineView<Components...>* engine,
+        ECSEngine::SceneView<Components...>*) override {
+
+        const auto& keys = engine->GetKeys();
+        const auto enterIndex =
+            static_cast<std::size_t>(sf::Keyboard::Scancode::Enter);
+
+        bool enterDown = keys[enterIndex];
+
+        if (enterDown && !mEnterWasDown) {
+            // remove game over and game scenes, then return to the menu
+            engine->PopScene();
+            engine->PopScene();
+            engine->AddScene(mMainMenuScene);
+        }
+
+        mEnterWasDown = enterDown;
+
+        return ECSEngine::kContinue;
+    }
+
+private:
+    std::shared_ptr<ECSEngine::SceneView<Components...>> mMainMenuScene;
+    bool mEnterWasDown = false;
+};
+
+template <typename... Components>
 class TitleImageSystem : public ECSEngine::System<Components...> {
 public:
     explicit TitleImageSystem(const std::string& path) {
@@ -847,6 +938,70 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreatePauseMenuScene(
     return scene;
 }
 
+std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameOverScene(
+    Engine& engine,
+    int finalScore,
+    std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> mainMenuScene) {
+
+    auto scene = engine.MakeScene();
+    auto& em = scene->GetEntityManager();
+
+    // background image
+    auto background = em.CreateEntity("game over background");
+    em.AddComponent(background, ECSEngine::LocationComponent{{0, 0}});
+    em.AddComponent(background, ECSEngine::SpriteComponent(
+        gMenuBackgroundTexture,
+        ECSEngine::Rect{{0, 0}, 1024, 768},
+        false,
+        0));
+
+    // load the digit pictures used by the HUD
+    std::vector<ECSEngine::SpriteID> digitPictures;
+    for (int i = 0; i < 10; i++) {
+        digitPictures.push_back(RegisterTextureOnce(
+            engine,
+            gResourcePath + "hud-digits.png",
+            ECSEngine::Rect{{24.0f * i, 0.0f}, 24.0f, 32.0f}));
+    }
+
+    // display the final score as three digits
+    int score = std::clamp(finalScore, 0, 999);
+    int digits[3] = {score / 100, (score / 10) % 10, score % 10};
+
+    float digitWidth = 72.0f;
+    float digitHeight = 96.0f;
+
+    float startX = (1024.0f - 3.0f * digitWidth) / 2.0f;
+    float y = 450.0f;
+
+    for (int i = 0; i < 3; i++) {
+        auto digit = em.CreateEntity("final score digit");
+
+        em.AddComponent(digit, ECSEngine::LocationComponent{
+            {startX + digitWidth * i, y}
+        });
+
+        em.AddComponent(digit, ECSEngine::SpriteComponent(
+            digitPictures[digits[i]],
+            ECSEngine::Rect{{0, 0}, digitWidth, digitHeight},
+            false,
+            251));
+    }
+
+    auto& systems = scene->GetSystemManager();
+
+    systems.AddSystem(
+        std::make_unique<GameOverMenuSystem<COMPONENTS>>(mainMenuScene));
+
+    systems.AddSystem(
+        std::make_unique<ECSEngine::SpriteSystem<COMPONENTS>>());
+
+    systems.AddSystem(
+        std::make_unique<TitleImageSystem<COMPONENTS>>(
+            gResourcePath + "game over score.png"));
+
+    return scene;
+}
 
 std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     Engine& engine,
@@ -1164,10 +1319,18 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
 
     // let the game scene know which main menu to return to
     systems.AddSystem(
-        std::make_unique<GamePauseSystem<COMPONENTS>>(engine, mainMenuScene));
+    std::make_unique<GamePauseSystem<COMPONENTS>>(engine, mainMenuScene));
+
+    systems.AddSystem(
+        std::make_unique<GameOverSystem<COMPONENTS>>(engine, mainMenuScene));
 
     return scene;
 }
+
+std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameOverScene(
+    Engine& engine,
+    int finalScore,
+    std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> mainMenuScene);
 
 int main() {
     Engine engine(1024, 768, "Superstore");
