@@ -68,10 +68,10 @@ public:
             auto& bag = em.template GetComponent<BananaBagComponent>(id);
             auto& input = em.template GetComponent<ECSEngine::InputComponent>(id);
 
-            bool spaceDown = input.keydown[ECSEngine::Key::Space];
-            bool justPressed = spaceDown && !bag.spaceWasDown;
+            bool qDown = input.keydown[ECSEngine::Key::Q];
+            bool justPressed = qDown && !bag.qWasDown;
 
-            bag.spaceWasDown = spaceDown;
+            bag.qWasDown = qDown;
 
             if (!justPressed || bag.held <= 0) {
                 continue;
