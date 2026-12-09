@@ -1,0 +1,233 @@
+CMPUT 350 - Project 3: Superstore
+
+Team members: Sarang Kim, Zifan Li
+
+1. OVERVIEW
+
+This project implements a top-down grocery store game in C++ using the
+ECS game engine and SFML.
+
+The game is set in a superstore where the player collects bananas and
+throws them to make shoppers slip while avoiding employees. The game
+uses a large store map, player movement, NPC behaviour, collision
+handling, a camera, and a HUD that displays the current score, remaining
+lives, and time.
+
+The project is built using an Entity Component System (ECS)
+architecture. Entities represent objects in the game, components store
+their data, and systems process entities with the required components.
+
+The game includes separate scenes for the main menu, gameplay, pause
+menu, and game-over screen. The gameplay scene loads the store
+environment, collision information, banana locations, player, NPCs, and
+the systems used during the run.
+
+2. WHAT IS IMPLEMENTED
+
+One entry per major part of the project: what exists, which files, and
+how it works.
+
+[M1] Game Scene and Menu Flow - Implemented the scene setup and menu
+flow in main.cpp. - CreateMainMenuScene creates the main menu scene. -
+MainMenuSystem handles starting a new game when Enter is pressed. -
+CreatePauseMenuScene creates the pause menu scene. - PauseMenuSystem
+handles resuming the game or returning to the main menu. -
+GamePauseSystem detects the pause input during gameplay and pushes the
+pause scene onto the scene stack. - CreateGameOverScene creates the
+game-over screen and displays the final score. - GameOverSystem checks
+whether the player has run out of lives or time. - GameOverMenuSystem
+handles returning to the main menu from the game-over screen. - The
+scene stack keeps the gameplay scene underneath the pause scene.
+Removing the pause scene resumes the existing game. - Returning to the
+main menu removes the current gameplay scene. Starting another game
+creates a new gameplay scene.
+
+[M2] Map and Furniture Loading - Worked on map and furniture loading in
+main.cpp through LoadMap and LoadPieces. - Map and furniture sprites are
+registered with SpriteManager and placed as entities with location and
+sprite components. - Furniture and decorative objects are placed at
+their specified world positions. - Signs and other visual objects are
+created as separate entities so they can be drawn at the appropriate
+layer. - The store map is larger than the game window, so the camera
+displays the area around the player.
+
+[M3] Collision Image Loading - Implemented LoadCollisionImage in
+main.cpp. - The collision image uses connected pink regions to describe
+obstacles in the store. - The loader scans the image, finds connected
+groups of pink pixels, calculates their bounding rectangles, and creates
+invisible entities with static CollisionComponents. - This keeps
+collision geometry separate from the visible furniture sprites. - The
+generated collision entities are used by collision handling and
+navigation-grid construction.
+
+[M4] Sprite Registration and Rendering - Worked on sprite registration
+and rendering integration in main.cpp and the sprite systems. -
+RegisterTextureOnce registers a texture only once and reuses its
+SpriteID when the same texture and source rectangle are requested
+again. - Game entities refer to registered sprites through SpriteID
+values. - World-space sprites are transformed using the camera, while
+screen-space sprites are drawn in window coordinates. - Rendering layers
+determine the order in which the map, furniture, characters, signs,
+projectiles, and HUD elements are drawn.
+
+[M5] Menu and Game-Over Images - Integrated the menu background and
+title images into the main menu, pause menu, and game-over scenes. -
+TitleImageSystem loads and displays the title image used by each menu
+scene. - The game-over scene reuses the menu background and displays the
+final score. - The final score is converted into three digits and
+displayed using the numeric sprites from hud-digits.png. - The score
+digits are screen-space sprites, so they remain in place on the
+game-over screen.
+
+[M6] Parallax Background
+  - Implemented parallax scrolling for the background layers.
+  - The background layers move at different rates as the camera moves, creating a sense of depth in the store environment.
+  - The parallax effect is kept separate from the movement of the main gameplay objects.
+
+[M7] Banana Throwing Mechanism
+  - Worked on the banana throwing mechanism that allows the player to throw a banana in the direction they are facing.
+  - The throwing logic uses the player's facing direction to determine the projectile's travel direction.
+  - Thrown bananas are represented as projectile entities and are updated separately from the player's movement.
+  - Banana projectile behaviour is handled through the banana projectile component and related systems.
+
+[M8] Original Artwork and Visual Assets - Drew the game’s background
+artwork and most of its sprites, including the grocery store
+environment, furniture, decorations, and game objects. - Designed the
+artwork to fit the game’s top-down perspective and visual style. -
+Prepared the artwork as image files and sprite sheets for use by the
+game’s sprite-loading code. - The score digits, heart icons, and
+particle effects were not drawn by Sarang.
+
+3. DESIGN DECISIONS AND IMPLEMENTATION DETAILS
+
+[M1] Scene stack - The main menu, gameplay, pause menu, and game-over
+screen are separate scenes. - The pause scene is pushed above the
+gameplay scene, leaving the gameplay scene underneath it. - Since only
+the top scene is updated, the gameplay scene does not continue running
+while paused. - Removing the pause scene resumes the existing gameplay
+scene. - Returning to the main menu removes the gameplay scene, and
+starting again creates a fresh game scene.
+
+[M2] Collision geometry separate from artwork - Visible furniture and
+its collision shape are loaded separately. - The collision image defines
+obstacle rectangles without requiring collision dimensions to be
+embedded in every furniture sprite. - This makes it possible to adjust
+collision areas independently of the artwork.
+
+[M3] Navigation grid from collision data - The navigation grid is
+generated after static collision entities have been created. - This
+allows the grid to use the same obstacle information as collision
+handling. - Blocked cells correspond to the static collision geometry in
+the store.
+
+[M4] World-space and screen-space sprites - World-space sprites belong
+to locations in the store and are transformed by the camera. -
+Screen-space sprites are drawn in window coordinates and remain fixed on
+the screen. - This is used for menu images, score digits, and HUD
+elements that should not move as the camera follows the player.
+
+[M5] Sprite registration - Textures are registered with SpriteManager
+and game entities store SpriteID values. - RegisterTextureOnce avoids
+repeatedly registering the same texture and source rectangle. - Reusing
+registered sprites keeps texture registration separate from the entities
+that display them.
+
+[M6] Separate scenes for game states - Each menu or game state has its
+own scene and systems. - Menu-specific input is handled by the systems
+belonging to that scene. - The game-over scene receives the final score
+so it can display the result after gameplay ends.
+
+[M7] Parallax scrolling
+  - Background layers move at different rates relative to camera movement.
+  - This creates a depth effect while keeping the background visually connected to the scrolling game world.
+
+[M8] Banana projectile direction
+  - The player's facing direction determines the direction in which a banana is thrown.
+  - The projectile is updated independently after it is created, keeping throwing separate from player movement.
+
+4. IMPLEMENTATION NOTES AND REMAINING WORK
+
+-   The game entry point and scene setup are in main.cpp.
+-   Map and furniture loading, collision image processing,
+    navigation-grid construction, and menu scene creation are handled
+    from main.cpp.
+-   The game uses the existing ECS engine and SFML rendering system.
+-   The store environment is larger than the game window and uses the
+    camera to show the area around the player.
+-   The menu and game-over screens use screen-space sprites and title
+    images.
+-   The final score is displayed using three numeric sprite entities.
+-   The exact implementation and tuning of player movement, banana
+    behaviour, shopper behaviour, employee behaviour, and particle
+    effects should be documented by the team member responsible for
+    those systems.
+
+5. TEAM CONTRIBUTIONS
+
+Sarang: 
+- Worked on the game scene and menu flow in main.cpp, including
+the main menu, pause menu, and game-over scene. 
+- Worked on map and furniture loading, collision image processing.
+- Integrated the menu and game-over images and the
+final-score digit display. 
+- Implemented depth perception for character and furniture sprites
+- Implemented parallax scrolling for background window and hanging signs in store
+- Implemented banana projectile based on character direction
+- Worked on sprite registration and rendering
+integration, including RegisterTextureOnce and world-space/screen-space
+sprite setup. 
+- Drew the background artwork and most of the game’s sprites, 
+including the characters, grocery store environment, furniture, decorations, 
+and game objects. 
+(Did not create the score digits, heart icons, or particle effects.)
+
+Zifan:
+-   
+-   
+-   
+-   
+-   
+-   
+
+6. AI USAGE
+
+SARANG
+
+Code and design assistance
+
+  AI assistance was used during development to explain the existing ECS engine interfaces, review code, identify implementation problems, and help implement and revise parts of the game's setup, loading, rendering integration, and scene flow.
+
+  The prompts included requests to:
+    - Explain how the engine, scenes, EntityManager, SystemManager, and SpriteManager are used when creating game scenes and entities.
+    - Help implement and review the map and furniture loading code in main.cpp.
+    - Explain how to process the collision image, find connected regions, and create static collision entities.
+    - Help construct the navigation grid from the static collision entities.
+    - Review sprite registration and explain how SpriteIDs, texture rectangles, world-space sprites, and screen-space sprites are used.
+    - Help implement and revise the main menu, pause menu, and game-over scene flow using the engine's scene stack.
+    - Help display the final score on the game-over screen using numeric sprites.
+    - Diagnose compiler errors and review build output, including syntax errors, ambiguous Point2D construction, and sprite sizing.
+
+  Files and areas receiving AI assistance:
+    - main.cpp
+      Review and implementation assistance for game-scene setup, map and furniture loading, collision-image processing, navigation-grid construction, sprite registration, and menu/pause/game-over scene creation.
+    - NavGrid.h and BuildNavGrid
+      Explanation and review of navigation-grid construction using static collision information.
+    - SpriteManager and SpriteSystem
+      Explanation and review of texture registration, SpriteID reuse, sprite bounds, rendering layers, and world-space versus screen-space rendering.
+    - MainMenuSystem, PauseMenuSystem, and GamePauseSystem
+      Design and implementation assistance for scene transitions, pausing, resuming, and returning to the main menu.
+    - GameOverSystem, GameOverMenuSystem, and CreateGameOverScene
+      Design and implementation assistance for detecting the end of a run, displaying the final score, and returning to the main menu.
+    - Build and compiler errors
+      Help interpreting compiler output and identifying corrections to syntax and type-construction errors.
+
+  Reflection:
+    - AI assistance was useful for understanding how the existing ECS engine interfaces and scene stack should be used by the game.
+    - Reviewing the code helped identify implementation problems and clarify how map data, collision entities, navigation information, and sprite rendering fit together.
+    - Compiler output and suggested fixes were used to diagnose build problems, but the code still needed to be checked and built in the project.
+    - AI assistance was used for coding explanations and implementation support; the original background artwork and most game sprites were created by Sarang.
+    - The team is responsible for understanding all submitted code and verifying that the final implementation behaves as intended.
+
+
+
+ZIFAN
