@@ -57,9 +57,13 @@
 #include "SpriteManager.h"
 #include "SpriteSystem.h"
 #include <SFML/Graphics/Image.hpp>
+#include <SFML/Window/Keyboard.hpp>
 
 // Where the PNGs and map files are, relative to the folder the program runs from (build/store).
 std::string gResourcePath = "../../assets/";
+
+ECSEngine::SpriteID gMenuBackgroundTexture;
+bool gReturnToMainMenu = false;
 
 
 #define COMPONENTS                                                                             \
@@ -70,6 +74,31 @@ std::string gResourcePath = "../../assets/";
         BananaBagComponent, BananaTimerComponent, ECSEngine::FacingComponent,                  \
         ECSEngine::BananaProjectileComponent, ShopperComponent, WalkerComponent, EmployeeComponent
 using Engine = ECSEngine::ECSEngine<COMPONENTS>;
+
+ECSEngine::SpriteID RegisterTextureOnce(
+    Engine& engine,
+    const std::string& path,
+    const ECSEngine::Rect& rect) {
+    static std::unordered_map<std::string, ECSEngine::SpriteID> registeredSprites;
+
+    const std::string key =
+        path + "|" +
+        std::to_string(rect.topLeft.x) + "|" +
+        std::to_string(rect.topLeft.y) + "|" +
+        std::to_string(rect.width) + "|" +
+        std::to_string(rect.height);
+
+    auto found = registeredSprites.find(key);
+    if (found != registeredSprites.end()) {
+        return found->second;
+    }
+
+    ECSEngine::SpriteID sprite =
+        engine.GetSpriteManager().RegisterTexture(path, rect);
+    registeredSprites.emplace(key, sprite);
+    return sprite;
+}
+
 
 // Reads the dictionary at the start of a level file: "dictionary 1", then one line per letter:
 // letter, PNG name, x, y, width, height. The rectangle is the piece of the PNG that the letter
@@ -92,7 +121,7 @@ std::unordered_map<std::string, ECSEngine::SpriteID> LoadDictionary(Engine& engi
             break;
         }
         in >> texturePath >> sx >> sy >> sw >> sh;
-        sprites[word] = engine.GetSpriteManager().RegisterTexture(
+        sprites[word] = RegisterTextureOnce(engine, 
             path + texturePath, ECSEngine::Rect{{sx, sy}, sw, sh});
     }
     return sprites;
@@ -554,18 +583,296 @@ public:
     }
 };
 
-int main() {
-    Engine engine(1024, 768, "Superstore");
 
-    // CollisionSystem plays "land" when the player comes down onto something, and the game stops
-    // with an error if no sound has that name.
-    engine.GetSoundManager().RegisterSound(gResourcePath + "footstep_grass_003.ogg", "land");
+std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
+    Engine& engine,
+    std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> mainMenuScene);
+
+template <typename... Components>
+class MainMenuSystem : public ECSEngine::System<Components...> {
+public:
+    explicit MainMenuSystem(
+        Engine& gameEngine,
+        std::weak_ptr<ECSEngine::SceneView<Components...>> mainMenuScene)
+        : mGameEngine(&gameEngine), mMainMenuScene(std::move(mainMenuScene)) {}
+
+    const std::string& GetName() const override {
+        static const std::string name("MainMenuSystem");
+        return name;
+    }
+
+    ECSEngine::tSystemReturn Run(
+        ECSEngine::EngineView<Components...>* engine,
+        ECSEngine::SceneView<Components...>* /*scene*/) override {
+
+        const auto& keys = engine->GetKeys();
+        const auto enterIndex =
+            static_cast<std::size_t>(sf::Keyboard::Scancode::Enter);
+
+        bool enterDown = keys[enterIndex];
+
+        if (enterDown && !mEnterWasDown) {
+            // removes main screen and starts gme
+            engine->PopScene();
+
+            auto mainMenuScene = mMainMenuScene.lock();
+            if (mainMenuScene) {
+                auto newGameScene = CreateGameScene(*mGameEngine, mainMenuScene);
+                engine->AddScene(newGameScene);
+            }
+        }
+
+        mEnterWasDown = enterDown;
+        return ECSEngine::kContinue;
+    }
+
+private:
+    Engine* mGameEngine;
+    std::weak_ptr<ECSEngine::SceneView<Components...>> mMainMenuScene;
+    bool mEnterWasDown = false;
+};
+
+
+template <typename... Components>
+class PauseMenuSystem : public ECSEngine::System<Components...> {
+public:
+    explicit PauseMenuSystem(
+        std::shared_ptr<ECSEngine::SceneView<Components...>> mainMenuScene)
+        : mMainMenuScene(mainMenuScene) {}
+
+    const std::string& GetName() const override {
+        static const std::string name("PauseMenuSystem");
+        return name;
+    }
+
+    ECSEngine::tSystemReturn Run(
+        ECSEngine::EngineView<Components...>* engine,
+        ECSEngine::SceneView<Components...>*) override {
+
+        const auto& keys = engine->GetKeys();
+        const auto escapeIndex =
+            static_cast<std::size_t>(sf::Keyboard::Scancode::Escape);
+        const auto qIndex =
+            static_cast<std::size_t>(sf::Keyboard::Scancode::Q);
+
+        bool escapePressed = keys[escapeIndex];
+        bool qPressed = keys[qIndex];
+
+        if (qPressed && !mQWasDown) {
+            gReturnToMainMenu = true;
+            engine->PopScene(); // remove pause scene
+            mQWasDown = true;
+            return ECSEngine::kContinue;
+        }
+
+        if (escapePressed && !mEscapeWasDown) {
+            engine->PopScene();
+        }
+
+        mEscapeWasDown = escapePressed;
+        mQWasDown = qPressed;
+
+        return ECSEngine::kContinue;
+    }
+
+private:
+    std::shared_ptr<ECSEngine::SceneView<Components...>> mMainMenuScene;
+    bool mEscapeWasDown = true;
+    bool mQWasDown = false;
+};
+
+
+template <typename... Components>
+class GamePauseSystem : public ECSEngine::System<Components...> {
+public:
+    explicit GamePauseSystem(
+        Engine& gameEngine,
+        std::shared_ptr<ECSEngine::SceneView<Components...>> mainMenuScene)
+        : mGameEngine(&gameEngine), mMainMenuScene(mainMenuScene) {}
+
+    const std::string& GetName() const override {
+        static const std::string name("GamePauseSystem");
+        return name;
+    }
+
+    ECSEngine::tSystemReturn Run(
+        ECSEngine::EngineView<Components...>* engine,
+        ECSEngine::SceneView<Components...>* /*scene*/) override {
+
+        if (gReturnToMainMenu) {
+            gReturnToMainMenu = false;
+            engine->PopScene();
+            engine->AddScene(mMainMenuScene);
+            return ECSEngine::kContinue;
+        }
+
+        const auto& keys = engine->GetKeys();
+        const auto escapeIndex =
+            static_cast<std::size_t>(sf::Keyboard::Scancode::Escape);
+
+        bool escapeDown = keys[escapeIndex];
+
+        if (escapeDown && !mEscapeWasDown) {
+            auto pauseScene = CreatePauseMenuScene(*mGameEngine, mMainMenuScene);
+            engine->AddScene(pauseScene);
+        }
+
+        mEscapeWasDown = escapeDown;
+        return ECSEngine::kContinue;
+    }
+
+private:
+    Engine* mGameEngine;
+    std::shared_ptr<ECSEngine::SceneView<Components...>> mMainMenuScene;
+    bool mEscapeWasDown = false;
+};
+
+template <typename... Components>
+class TitleImageSystem : public ECSEngine::System<Components...> {
+public:
+    explicit TitleImageSystem(const std::string& path) {
+        if (!mTitleTexture.loadFromFile(path)) {
+            throw std::runtime_error("failed to load title image: " + path);
+        }
+
+        mTitleSprite = std::make_unique<sf::Sprite>(mTitleTexture);
+
+        auto size = mTitleTexture.getSize();
+
+        // fit the title inside a 1200x650 area
+        float scaleX = 1200.0f / static_cast<float>(size.x);
+        float scaleY = 650.0f / static_cast<float>(size.y);
+        float scale = std::min(scaleX, scaleY);
+
+        mTitleSprite->setScale({scale, scale});
+
+        // center the title horizontally and place its top at y = 80
+        float scaledWidth = size.x * scale;
+        float scaledHeight = size.y * scale;
+
+        mTitleSprite->setPosition({
+            (1024.0f - scaledWidth) / 2.0f,
+            80.0f
+        });
+    }
+
+    const std::string& GetName() const override {
+        static const std::string name("TitleImageSystem");
+        return name;
+    }
+
+    ECSEngine::tSystemReturn Run(
+        ECSEngine::EngineView<Components...>* engine,
+        ECSEngine::SceneView<Components...>* scene) override {
+
+        auto window = scene->GetWindowManager().GetWindow();
+
+        if (window && window->isOpen() && mTitleSprite) {
+            window->draw(*mTitleSprite);
+        }
+
+        return ECSEngine::kContinue;
+    }
+
+private:
+    sf::Texture mTitleTexture;
+    std::unique_ptr<sf::Sprite> mTitleSprite;
+};
+
+std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateMainMenuScene(
+    Engine& engine) {
+
+    auto scene = engine.MakeScene();
+    auto& em = scene->GetEntityManager();
+    
+    
+    sf::Image backgroundCheck;
+
+    if (!backgroundCheck.loadFromFile(gResourcePath + "Background Screen.png")) {
+        throw std::runtime_error("failed to load Background Screen.png from: " + gResourcePath);
+    }
+
+    auto backgroundSize = backgroundCheck.getSize();
+
+    std::cout << "background size: "
+            << backgroundSize.x << " x "
+            << backgroundSize.y << "\n";
+
+    gMenuBackgroundTexture = RegisterTextureOnce(engine, 
+        gResourcePath + "Background Screen.png",
+        ECSEngine::Rect{
+            {0.0f, 0.0f},
+            static_cast<float>(backgroundSize.x),
+            static_cast<float>(backgroundSize.y)
+        });
+
+    
+    // background image
+    auto background = em.CreateEntity("menu background");
+    em.AddComponent(background, ECSEngine::LocationComponent{{0, 0}});
+    em.AddComponent(background, ECSEngine::SpriteComponent(
+        gMenuBackgroundTexture,
+        ECSEngine::Rect{{0, 0}, 1024, 768},
+        false,
+        0));
+
+
+    auto& systems = scene->GetSystemManager();
+
+    systems.AddSystem(
+        std::make_unique<MainMenuSystem<COMPONENTS>>(engine, scene));
+
+    systems.AddSystem(
+        std::make_unique<ECSEngine::SpriteSystem<COMPONENTS>>());
+
+    // draw the title after the background
+    systems.AddSystem(
+        std::make_unique<TitleImageSystem<COMPONENTS>>(
+            gResourcePath + "Title.png"));
+
+    return scene;
+}
+
+std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreatePauseMenuScene(
+    Engine& engine,
+    std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> mainMenuScene) {
+
+    auto scene = engine.MakeScene();
+    auto& em = scene->GetEntityManager();
+
+    // background image
+    auto background = em.CreateEntity("pause background");
+    em.AddComponent(background, ECSEngine::LocationComponent{{0, 0}});
+    em.AddComponent(background, ECSEngine::SpriteComponent(
+        gMenuBackgroundTexture,
+        ECSEngine::Rect{{0, 0}, 1024, 768},
+        false,
+        0));
+
+    auto& systems = scene->GetSystemManager();
+
+    // escape and q
+    systems.AddSystem(std::make_unique<PauseMenuSystem<COMPONENTS>>(mainMenuScene));
+
+    // draw the background first
+    systems.AddSystem(std::make_unique<ECSEngine::SpriteSystem<COMPONENTS>>());
+
+    // draw the pause title over the background
+    systems.AddSystem(std::make_unique<TitleImageSystem<COMPONENTS>>(gResourcePath + "Pause Title.png"));
+
+    return scene;
+}
+
+
+std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
+    Engine& engine,
+    std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> mainMenuScene) {
     auto scene = engine.MakeScene();
     auto& em = scene->GetEntityManager();
 
     // the outside scenery is drawn behind the store
     ECSEngine::SpriteID windowPicture =
-        engine.GetSpriteManager().RegisterTexture(
+        RegisterTextureOnce(engine, 
             gResourcePath + "Window.png",
             ECSEngine::Rect{{0, 0}, 2048, 256});
 
@@ -618,7 +925,7 @@ int main() {
 
     for (std::size_t i = 0; i < signRects.size(); i++) {
         ECSEngine::SpriteID signPicture =
-            engine.GetSpriteManager().RegisterTexture(
+            RegisterTextureOnce(engine, 
                 gResourcePath + "Grocery Store Signs.png",
                 signRects[i]);
 
@@ -657,7 +964,7 @@ int main() {
         int y = static_cast<int>(spot % 4) * 112;
         for (std::size_t column = 0; column < 3; column++) {
             int x = left + static_cast<int>(column) * 80;
-            playerFacing.pictures[spot][column] = engine.GetSpriteManager().RegisterTexture(
+            playerFacing.pictures[spot][column] = RegisterTextureOnce(engine, 
                 gResourcePath + "characters.png", ECSEngine::Rect{{x, y}, 80, 112});
         }
     }
@@ -692,7 +999,7 @@ int main() {
             for (std::size_t column = 0; column < 3; column++) {
                 int x = lookX[look] + static_cast<int>(column) * 80;
                 personLooks[look].pictures[spot][column] =
-                    engine.GetSpriteManager().RegisterTexture(gResourcePath + "characters.png",
+                    RegisterTextureOnce(engine, gResourcePath + "characters.png",
                                                               ECSEngine::Rect{{x, y}, 80, 112});
             }
         }
@@ -752,19 +1059,19 @@ int main() {
     // The banana pictures: the whole 48 x 48 file, drawn at its own size so the pixels stay sharp.
     // The four collectible banana pictures, one for each type of furniture.
     std::array<ECSEngine::SpriteID, 4> bananaPictures = {
-        engine.GetSpriteManager().RegisterTexture(
+        RegisterTextureOnce(engine, 
             gResourcePath + "CollectibleBananas.png",
             ECSEngine::Rect{{107, 323}, 54, 46}),
 
-        engine.GetSpriteManager().RegisterTexture(
+        RegisterTextureOnce(engine, 
             gResourcePath + "CollectibleBananas.png",
             ECSEngine::Rect{{167, 303}, 46, 46}),
 
-        engine.GetSpriteManager().RegisterTexture(
+        RegisterTextureOnce(engine, 
             gResourcePath + "CollectibleBananas.png",
             ECSEngine::Rect{{223, 291}, 66, 58}),
 
-        engine.GetSpriteManager().RegisterTexture(
+        RegisterTextureOnce(engine, 
             gResourcePath + "CollectibleBananas.png",
             ECSEngine::Rect{{291, 299}, 46, 30})
     };
@@ -774,16 +1081,16 @@ int main() {
 
     // HUD pictures: an empty banana slot (a faint grey banana, same size as banana.png) and the
     // dark box drawn behind the HUD, sized for 3 slots.
-    ECSEngine::SpriteID ghostPicture = engine.GetSpriteManager().RegisterTexture(
+    ECSEngine::SpriteID ghostPicture = RegisterTextureOnce(engine, 
         gResourcePath + "banana-ghost.png", ECSEngine::Rect{{0, 0}, 48, 48});
-    ECSEngine::SpriteID panelPicture = engine.GetSpriteManager().RegisterTexture(
+    ECSEngine::SpriteID panelPicture = RegisterTextureOnce(engine, 
         gResourcePath + "hud-panel.png", ECSEngine::Rect{{0, 0}, 136, 100});
     // banana.png again, under its own ID: GrabSystem treats anything showing bananaPicture as a
     // banana to grab, so the HUD's full slots must use a different ID. The HUD needs no outline,
     // so it takes only the 48 x 48 banana inside the border.
-    ECSEngine::SpriteID hudBananaPicture = engine.GetSpriteManager().RegisterTexture(
+    ECSEngine::SpriteID hudBananaPicture = RegisterTextureOnce(engine, 
         gResourcePath + "banana.png", ECSEngine::Rect{{2, 2}, 48, 48});
-    ECSEngine::SpriteID thrownBananaPicture = engine.GetSpriteManager().RegisterTexture(
+    ECSEngine::SpriteID thrownBananaPicture = RegisterTextureOnce(engine, 
         gResourcePath + "banana.png", ECSEngine::Rect{{2, 2}, 48, 48});
 
     // The HUD panel: stuck to the screen (worldSpace false) with its top-left corner at window
@@ -832,7 +1139,6 @@ int main() {
         std::make_unique<BananaRespawnSystem<COMPONENTS>>(bananaSpots));
     systems.AddSystem(
         std::make_unique<HudSystem<COMPONENTS>>(hudSlots, hudBananaPicture, ghostPicture));
-    systems.AddSystem(std::make_unique<PauseSystem<COMPONENTS>>());
     systems.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<COMPONENTS>>());
     // Shoppers come in at the door (layer 10, like the player). They get no CollisionComponent:
     // they only walk routes over open squares, so they never need pushing out of a shelf.
@@ -853,7 +1159,25 @@ int main() {
         std::make_unique<ECSEngine::SpriteSystem<COMPONENTS>>()
     );
 
-    engine.AddScene(scene);
+    // let the game scene know which main menu to return to
+    systems.AddSystem(
+        std::make_unique<GamePauseSystem<COMPONENTS>>(engine, mainMenuScene));
+
+    return scene;
+}
+
+int main() {
+    Engine engine(1024, 768, "Superstore");
+
+    // CollisionSystem plays "land" when the player comes down onto something, and the game stops
+    // with an error if no sound has that name.
+    engine.GetSoundManager().RegisterSound(gResourcePath + "footstep_grass_003.ogg", "land");
+
+    auto menuScene = CreateMainMenuScene(engine);
+
+    // start with the main menu
+    engine.AddScene(menuScene);
     engine.Run();
+
     return 0;
 }
